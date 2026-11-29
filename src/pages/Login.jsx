@@ -12,7 +12,6 @@ import arrowLeft from "../assets/auth-arrow-left.svg";
 import mail from "../assets/auth-mail.svg";
 import eyeOff from "../assets/auth-eye-off.svg";
 import rememberCheck from "../assets/auth-check.svg";
-import consentCheck from "../assets/auth-check-consent.svg";
 import arrowRight from "../assets/auth-arrow-right.svg";
 
 const trendBars = [15, 23, 20, 31, 28, 39, 47];
@@ -117,7 +116,6 @@ function Login() {
   const [email, setEmail] = useState(() => localStorage.getItem("rememberedEmail") || "");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
-  const [agreed, setAgreed] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
@@ -136,7 +134,6 @@ function Login() {
   const switchMode = () => {
     setSearchParams(isSignUp ? {} : { mode: "signup" });
     setError("");
-    setAgreed(false);
     setShowPassword(false);
   };
 
@@ -154,11 +151,6 @@ function Login() {
 
       if (password.length < 8 || !/\d/.test(password)) {
         setError("Use at least 8 characters, including a number.");
-        return;
-      }
-
-      if (!agreed) {
-        setError("Please agree to the Terms of Service and Privacy Policy.");
         return;
       }
     } else if (!email || !password) {
@@ -260,7 +252,7 @@ function Login() {
                 </p>
                 <p className="mt-1 text-[11px] leading-[1.6] text-muted">
                   {isSignUp
-                    ? "Enter your name and email, then choose a password with at least 8 characters and a number. Accept the terms to create your account."
+                    ? "Enter your name and email, then choose a password with at least 8 characters and a number."
                     : "Enter the email and password you used to create your account. Turn on Remember me to stay signed in on this device."}
                 </p>
               </div>
@@ -376,24 +368,6 @@ function Login() {
               )}
             </div>
 
-            {isSignUp && (
-              <label className="flex cursor-pointer items-start gap-[10px]">
-                <input
-                  type="checkbox"
-                  checked={agreed}
-                  onChange={(e) => setAgreed(e.target.checked)}
-                  className="peer sr-only"
-                />
-                <span className="mt-px flex size-[17px] shrink-0 items-center justify-center rounded-[4px] border border-border peer-checked:border-transparent peer-checked:bg-emerald peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-emerald">
-                  {agreed ? <Icon src={consentCheck} alt="" /> : null}
-                </span>
-                <span className="text-[11px] leading-[1.65] text-muted">
-                  I agree to the <span className="text-ink">Terms of Service</span> and{" "}
-                  <span className="text-ink">Privacy Policy</span>.
-                </span>
-              </label>
-            )}
-
             <button
               type="submit"
               className="flex h-[50px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-control bg-emerald text-[14px] font-semibold text-emerald-ink hover:bg-[#7aedba]"
@@ -415,13 +389,7 @@ function Login() {
           </form>
         </div>
 
-        <div className="flex items-start justify-between text-[10px] text-subtle">
-          <p>© 2026 Velto</p>
-          <div className="flex gap-5">
-            <span>Privacy</span>
-            <span>Terms</span>
-          </div>
-        </div>
+        <p className="text-[10px] text-subtle">© 2026 Velto</p>
       </main>
     </div>
   );

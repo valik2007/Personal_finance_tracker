@@ -735,13 +735,12 @@ export function RecurringPaymentsPanel({
   );
 }
 
-export function BackupTools({ onExportJson, onExportCsv, onRestore, status, error }) {
-  const [file, setFile] = useState(null);
+export function BackupTools({ onExportJson, onExportCsv }) {
   return (
     <section className="rounded-2xl border border-gray-800/80 bg-[#121513] p-5">
-      <h3 className="text-sm font-semibold text-white">Backup & export</h3>
+      <h3 className="text-sm font-semibold text-white">Backup</h3>
       <p className="mb-4 mt-1 text-[10px] leading-relaxed text-gray-500">
-        JSON includes transactions, budgets, savings goals, and recurring reminders. Restore merges data and skips duplicates; it does not replace existing records.
+        Download a JSON backup of your transactions, budgets, savings goals, and recurring reminders. You can also export transactions as CSV.
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={buttonClass} onClick={onExportJson}>
@@ -750,32 +749,7 @@ export function BackupTools({ onExportJson, onExportCsv, onRestore, status, erro
         <button type="button" className={buttonClass} onClick={onExportCsv}>
           Export transactions CSV
         </button>
-        <label className={`${buttonClass} cursor-pointer`}>
-          Restore JSON
-          <input
-            className="sr-only"
-            type="file"
-            accept=".json,application/json"
-            aria-label="Choose a JSON backup to restore"
-            onChange={(event) => setFile(event.target.files?.[0] || null)}
-          />
-        </label>
-        <button
-          type="button"
-          className={`${buttonClass} disabled:cursor-not-allowed disabled:opacity-40`}
-          disabled={!file}
-          onClick={async () => {
-            if (!file) return;
-            await onRestore(file);
-            setFile(null);
-          }}
-        >
-          Import backup
-        </button>
       </div>
-      {file && <p className="mt-2 text-[10px] text-gray-400">Selected: {file.name}</p>}
-      {error && <p role="alert" className="mt-3 text-xs text-red-400">{error}</p>}
-      {status && <p role="status" className="mt-3 text-xs text-emerald-400">{status}</p>}
     </section>
   );
 }

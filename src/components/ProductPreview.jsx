@@ -3,10 +3,7 @@ import Logo from "./Logo.jsx";
 import Icon from "./Icon.jsx";
 import SectionEyebrow from "./SectionEyebrow.jsx";
 import layoutDashboard from "../assets/layout-dashboard.svg";
-import arrowLeftRight from "../assets/arrow-left-right.svg";
 import chartPie from "../assets/chart-pie.svg";
-import settings from "../assets/settings.svg";
-import circleHelp from "../assets/circle-help.svg";
 import calendarDays from "../assets/calendar-days.svg";
 import wallet from "../assets/wallet.svg";
 import arrowDownLeft from "../assets/arrow-down-left.svg";
@@ -328,32 +325,13 @@ export default function ProductPreview() {
               </div>
               <div className="flex h-[43px] items-center gap-3 px-3">
                 <span className="size-[17px] overflow-hidden">
-                  <Icon src={arrowLeftRight} alt="" />
-                </span>
-                <p className="text-[12px] text-muted">Transactions</p>
-              </div>
-              <div className="flex h-[43px] items-center gap-3 px-3">
-                <span className="size-[17px] overflow-hidden">
                   <Icon src={chartPie} alt="" />
                 </span>
-                <p className="text-[12px] text-muted">Budgets</p>
+                <p className="text-[12px] text-muted">Analytics</p>
               </div>
             </div>
           </div>
-          <div className="mt-auto flex flex-col gap-[18px]">
-            <div className="flex items-center gap-3">
-              <span className="size-[17px] overflow-hidden">
-                <Icon src={settings} alt="" />
-              </span>
-              <p className="text-[12px] text-muted">Settings</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="size-[17px] overflow-hidden">
-                <Icon src={circleHelp} alt="" />
-              </span>
-              <p className="text-[12px] text-muted">Help & support</p>
-            </div>
-            <div className="h-px bg-border" />
+          <div className="mt-auto border-t border-border pt-[18px]">
             <div className="flex items-center gap-2.5">
             <div className="flex size-8 items-center justify-center rounded-full bg-track text-[11px]">
               {initials}

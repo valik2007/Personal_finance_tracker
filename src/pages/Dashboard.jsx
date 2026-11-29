@@ -20,11 +20,7 @@ import {
   SavingsGoalsPanel,
   TransactionManager,
 } from "../components/FinanceFeatures.jsx";
-import {
-  mergeFinanceBackup,
-  parseFinanceBackup,
-  transactionsToCsv,
-} from "../financeBackup.js";
+import { transactionsToCsv } from "../financeBackup.js";
 import {
   getCashFlowSeries,
   getMonthComparison,
@@ -143,8 +139,6 @@ function Dashboard() {
   const [statementCategoryOverrides, setStatementCategoryOverrides] = useState({});
   const [statementError, setStatementError] = useState("");
   const [statementStatus, setStatementStatus] = useState("");
-  const [backupError, setBackupError] = useState("");
-  const [backupStatus, setBackupStatus] = useState("");
   const [currentMonth] = useState(() => new Date());
 
   useEffect(() => {
@@ -320,39 +314,6 @@ function Dashboard() {
       transactionsToCsv(transactions),
       "text/csv;charset=utf-8"
     );
-  };
-
-  const handleRestoreBackup = async (file) => {
-    setBackupError("");
-    setBackupStatus("");
-    if (file.size > 20_000_000) {
-      setBackupError("The backup file must be smaller than 20 MB.");
-      return;
-    }
-
-    try {
-      const backupData = parseFinanceBackup(JSON.parse(await file.text()));
-      const { data, added } = mergeFinanceBackup(
-        { transactions, budgets, savingsGoals, recurringPayments },
-        backupData
-      );
-      setTransactions(data.transactions);
-      setBudgets(data.budgets);
-      saveSavingsGoals(data.savingsGoals);
-      saveRecurringPayments(data.recurringPayments);
-      localStorage.setItem(
-        `transactions_${user.email}`,
-        JSON.stringify(data.transactions)
-      );
-      localStorage.setItem(`budgets_${user.email}`, JSON.stringify(data.budgets));
-      setBackupStatus(
-        `Restored ${added.transactions} transactions, ${added.budgets} budgets, ${added.savingsGoals} goals, and ${added.recurringPayments} reminders. Existing records were kept.`
-      );
-    } catch (error) {
-      setBackupError(
-        error instanceof Error ? error.message : "Could not restore this backup."
-      );
-    }
   };
 
   const handleAddBudget = (e) => {
@@ -1284,9 +1245,6 @@ function Dashboard() {
             <BackupTools
               onExportJson={handleExportJson}
               onExportCsv={handleExportCsv}
-              onRestore={handleRestoreBackup}
-              status={backupStatus}
-              error={backupError}
             />
           </div>
         </div>

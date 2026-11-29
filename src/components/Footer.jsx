@@ -10,21 +10,13 @@ const columns = [
       { label: "Get started" },
     ],
   },
-  {
-    title: "Resources",
-    links: [{ label: "Help center" }, { label: "Contact" }],
-  },
-  {
-    title: "Company",
-    links: [{ label: "Privacy policy" }, { label: "Terms of service" }],
-  },
 ];
 
 export default function Footer() {
   return (
     <footer className="border-t border-border px-5 pt-14 pb-8 lg:px-20 lg:pt-14">
-      <div className="flex flex-col gap-12 lg:flex-row lg:gap-[100px]">
-        <div className="flex-1">
+      <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:gap-16">
+        <div>
           <Logo />
           <p className="mt-5 max-w-[280px] text-[13px] leading-[1.7] text-muted">
             A calmer relationship with money.

@@ -1,5 +1,4 @@
 import Icon from "./Icon.jsx";
-import signal from "../assets/signal.svg";
 import arrowRight from "../assets/arrow-right.svg";
 import separator from "../assets/separator.svg";
 import { Link } from "react-router-dom";
@@ -7,18 +6,6 @@ import { Link } from "react-router-dom";
 export default function Hero() {
   return (
     <section className="flex flex-col items-center gap-[25px] px-6 pb-12 pt-[52px] text-center lg:gap-[26px] lg:px-[220px] lg:pb-[58px] lg:pt-[82px]">
-      <div className="flex items-center gap-[7px] rounded-full border border-border bg-surface px-[11px] py-2 lg:gap-2.5 lg:px-3">
-        <span className="size-[5px] overflow-hidden lg:size-1.5">
-          <Icon src={signal} alt="" />
-        </span>
-        <p className="text-[10px] text-muted lg:text-[11px]">
-          A little clarity. A lot more possibility.
-        </p>
-        <span className="hidden size-3 overflow-hidden lg:block">
-          <Icon src={arrowRight} alt="" />
-        </span>
-      </div>
-
       <h1 className="max-w-[1000px] text-[51px] leading-[1.08] font-normal tracking-[-2.8px] lg:text-[82px] lg:leading-[1.06] lg:tracking-[-4.5px]">
         Your money.
         <br />

@@ -4,7 +4,7 @@ Velto is a browser-based finance tracker. The dashboard supports income and expe
 
 ## Data and backups
 
-Records are stored in browser `localStorage` under the signed-in user's account. They are not synced to a server. Use **Backup & export** on the dashboard to download a JSON backup (transactions, budgets, goals, and reminders) or a CSV of transactions. Restoring a JSON backup validates it and merges records without replacing existing data.
+Records are stored in browser `localStorage` under the signed-in user's account. They are not synced to a server. Use **Backup** on the dashboard to download a JSON backup (transactions, budgets, goals, and reminders) or a CSV of transactions.
 
 Statement files are processed in the browser. CSV imports are supported. Some bank PDF layouts are deliberately rejected when their transaction rows cannot be verified reliably; use the bank's CSV export for those statements rather than risk importing incorrect amounts.
 
