@@ -1,35 +1,81 @@
-# Velto - Personal Finance Tracker
+# Velto – Personal Finance Tracker
 
-Velto is a browser-based finance tracker. The dashboard supports income and expense records, category and currency filters, editing, monthly budgets, savings goals, and recurring-payment reminders. Recurring reminders never create transactions automatically; recording one requires confirmation.
+Velto is a responsive web application designed to help users manage their personal finances, track expenses and income, and monitor their financial activity.
 
-## Data and backups
+## Features
 
-Records are stored in browser `localStorage` under the signed-in user's account. They are not synced to a server. Use **Backup** on the dashboard to download a JSON backup (transactions, budgets, goals, and reminders) or a CSV of transactions.
+- User registration and login
+- Add, edit and delete transactions
+- Category and currency filters
+- Monthly income and expense summaries
+- Spending analytics and charts
+- Monthly budgets
+- Savings goals
+- Recurring-payment reminders
+- CSV and supported PDF statement imports
+- JSON backup and CSV export
+- Responsive desktop and mobile interface
 
-Statement files are processed in the browser. CSV imports are supported. Some bank PDF layouts are deliberately rejected when their transaction rows cannot be verified reliably; use the bank's CSV export for those statements rather than risk importing incorrect amounts.
+Recurring reminders never create transactions automatically. Recording a recurring payment requires user confirmation.
 
-## Development
+## Technologies Used
 
-```sh
+- HTML5
+- CSS3
+- JavaScript
+- React
+- React Router
+- Tailwind CSS
+- Vite
+- LocalStorage
+- GitHub
+- Render
+
+## Data Storage and Backups
+
+Records are stored in browser `localStorage` under the signed-in user's account. Data persists between browser sessions but is not synchronized across devices.
+
+Users can download a JSON backup containing transactions, budgets, goals and reminders, or export their transactions as a CSV file.
+
+Statement files are processed directly in the browser. Unsupported PDF layouts are rejected to prevent incorrect transaction imports.
+
+## Installation and Development
+
+Install dependencies:
+
+```bash
 npm install
+```
+
+Start the development server:
+
+```bash
 npm run dev
+```
+
+Create a production build:
+
+```bash
 npm run build
+```
+
+Check code quality:
+
+```bash
 npm run lint
 ```
 
-## React + Vite template notes
+## Live Application
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+[Open Velto](https://personal-finance-tracker-9ncf.onrender.com/)
 
-Currently, two official plugins are available:
+## Team Members
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Valentyn Probnyak 
+Dmytro Lohachov
+Abdolmoguith Benzineb
 
-## React Compiler
+---
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Developed as part of the Web Application Programming course at the Romanian-American University.
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
