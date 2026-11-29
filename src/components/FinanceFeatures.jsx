@@ -346,7 +346,7 @@ export function TransactionManager({
   );
 }
 
-const emptyGoal = (currency) => ({ name: "", target: "", saved: "0", currency });
+const emptyGoal = (currency) => ({ name: "", target: "", saved: "", currency });
 
 export function SavingsGoalsPanel({
   goals,
@@ -440,7 +440,6 @@ export function SavingsGoalsPanel({
             min="0"
             step="0.01"
             placeholder="Already saved"
-            required
             value={form.saved}
             onChange={(event) => setForm({ ...form, saved: event.target.value })}
           />
