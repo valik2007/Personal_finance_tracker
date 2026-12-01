@@ -25,6 +25,7 @@ import {
   getCashFlowSeries,
   getMonthComparison,
   getPercentChange,
+  parseTransactionDate,
   splitByPosted,
 } from "../financeMetrics.js";
 import { useAuth } from "../auth.jsx";
@@ -165,6 +166,15 @@ function Dashboard() {
     };
   }, [user, reloadKey]);
 
+  // Keep the list newest-first by transaction date (a back-dated or restored record goes
+  // where it belongs, not to the top). Same-date records keep their insertion order.
+  const setTransactionsNewestFirst = (update) =>
+    setTransactions((current) =>
+      [...update(current)].sort(
+        (a, b) => (parseTransactionDate(b.date) || 0) - (parseTransactionDate(a.date) || 0)
+      )
+    );
+
   /** Runs a database write; shows its error in the banner instead of losing it. */
   const runAction = async (action) => {
     setActionError("");
@@ -207,7 +217,7 @@ function Dashboard() {
           date: transactionDateFromInput(transactionDate),
         },
       ]);
-      setTransactions((current) => [created, ...current]);
+      setTransactionsNewestFirst((current) => [created, ...current]);
       setText("");
       setAmount("");
     } catch (error) {
@@ -220,7 +230,7 @@ function Dashboard() {
   const handleDeleteTransaction = (id) =>
     runAction(async () => {
       await deleteTransaction(id);
-      setTransactions((current) => current.filter((t) => t.id !== id));
+      setTransactionsNewestFirst((current) => current.filter((t) => t.id !== id));
     });
 
   const handleUpdateTransaction = (id, changes) =>
@@ -228,7 +238,7 @@ function Dashboard() {
       const existing = transactions.find((transaction) => transaction.id === id);
       if (!existing) return;
       const updated = await updateTransaction(id, { ...existing, ...changes });
-      setTransactions((current) =>
+      setTransactionsNewestFirst((current) =>
         current.map((transaction) => (transaction.id === id ? updated : transaction))
       );
     });
@@ -283,7 +293,7 @@ function Dashboard() {
           date: dueDate,
         },
       ]);
-      setTransactions((current) => [created, ...current]);
+      setTransactionsNewestFirst((current) => [created, ...current]);
       const updated = await updateRecurringPayment(payment.id, {
         ...payment,
         nextDate: advanceRecurringDate(payment.nextDate, payment.frequency, payment.anchorDay),
@@ -305,7 +315,7 @@ function Dashboard() {
         recurringPayments,
       });
       markLegacyHandled(user.email);
-      setTransactions((current) => [...added.transactions, ...current]);
+      setTransactionsNewestFirst((current) => [...added.transactions, ...current]);
       setBudgets((current) => [...current, ...added.budgets]);
       setSavingsGoals((current) => [...added.savingsGoals, ...current]);
       setRecurringPayments((current) => [...added.recurringPayments, ...current]);
@@ -364,7 +374,7 @@ function Dashboard() {
       savingsGoals,
       recurringPayments,
     });
-    setTransactions((current) => [...added.transactions, ...current]);
+    setTransactionsNewestFirst((current) => [...added.transactions, ...current]);
     setBudgets((current) => [...current, ...added.budgets]);
     setSavingsGoals((current) => [...added.savingsGoals, ...current]);
     setRecurringPayments((current) => [...added.recurringPayments, ...current]);
@@ -510,7 +520,7 @@ function Dashboard() {
       const imported = await addTransactions(
         toImport.sort((a, b) => new Date(b.date) - new Date(a.date))
       );
-      setTransactions((current) => [...imported, ...current]);
+      setTransactionsNewestFirst((current) => [...imported, ...current]);
       const importedCurrencies = new Set(imported.map(getTransactionCurrency));
       if (importedCurrencies.size === 1) {
         const [currency] = importedCurrencies;

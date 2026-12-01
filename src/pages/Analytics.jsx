@@ -39,7 +39,8 @@ function formatAxisValue(value, currency) {
     currency,
     currencyDisplay: currency === "USD" ? "symbol" : "code",
     notation: "compact",
-    maximumFractionDigits: 1,
+    // Two digits so the half-way label reads "$1.25K", not a rounded "$1.3K".
+    maximumFractionDigits: 2,
   }).format(value);
 }
 
