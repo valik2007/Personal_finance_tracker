@@ -72,3 +72,28 @@ begin
   end loop;
 end
 $$;
+
+-- Length limits (added later; written so re-running the file is safe) -------
+do $$
+declare
+  c record;
+begin
+  for c in
+    select * from (values
+      ('transactions', 'transactions_text_length', 'length(text) <= 200'),
+      ('transactions', 'transactions_category_length', 'length(category) <= 50'),
+      ('budgets', 'budgets_category_length', 'length(category) <= 50'),
+      ('savings_goals', 'savings_goals_name_length', 'length(name) <= 80'),
+      ('recurring_payments', 'recurring_payments_description_length', 'length(description) <= 200'),
+      ('recurring_payments', 'recurring_payments_category_length', 'length(category) <= 50')
+    ) as limits(table_name, constraint_name, expression)
+  loop
+    if not exists (select 1 from pg_constraint where conname = c.constraint_name) then
+      execute format(
+        'alter table public.%I add constraint %I check (%s) not valid',
+        c.table_name, c.constraint_name, c.expression
+      );
+    end if;
+  end loop;
+end
+$$;
