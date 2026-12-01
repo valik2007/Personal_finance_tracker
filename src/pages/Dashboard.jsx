@@ -20,7 +20,7 @@ import {
   SavingsGoalsPanel,
   TransactionManager,
 } from "../components/FinanceFeatures.jsx";
-import { transactionsToCsv } from "../financeBackup.js";
+import { parseFinanceBackup, transactionsToCsv } from "../financeBackup.js";
 import {
   getCashFlowSeries,
   getMonthComparison,
@@ -38,7 +38,7 @@ import {
   deleteRecurringPayment,
   deleteSavingsGoal,
   deleteTransaction,
-  importLegacyData,
+  importRecords,
   loadFinanceData,
   markLegacyHandled,
   readLegacyData,
@@ -110,6 +110,7 @@ function Dashboard() {
   const [category, setCategory] = useState(incomeCategories[0]);
   const [type, setType] = useState("income");
   const [transactionCurrency, setTransactionCurrency] = useState(DEFAULT_CURRENCY);
+  const [transactionDate, setTransactionDate] = useState(() => localDateInputValue());
   const [cashFlowCurrencyChoice, setCashFlowCurrency] = useState(DEFAULT_CURRENCY);
   const [breakdownCurrencyChoice, setBreakdownCurrency] = useState(DEFAULT_CURRENCY);
   const [breakdownType, setBreakdownType] = useState("expense");
@@ -189,6 +190,10 @@ function Dashboard() {
       setTransactionError("Enter a description and an amount greater than zero.");
       return;
     }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(transactionDate)) {
+      setTransactionError("Choose a valid date.");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -199,7 +204,7 @@ function Dashboard() {
           category,
           type,
           currency: transactionCurrency,
-          date: transactionDateFromInput(localDateInputValue()),
+          date: transactionDateFromInput(transactionDate),
         },
       ]);
       setTransactions((current) => [created, ...current]);
@@ -265,11 +270,8 @@ function Dashboard() {
 
   const handleRecordRecurringPayment = (payment) => {
     // Date the transaction on its due date, so an overdue payment lands in the month it belongs to.
+    // The panel already asked for confirmation inline.
     const dueDate = transactionDateFromInput(payment.nextDate);
-    if (!window.confirm(`Record "${payment.description}" (due ${dueDate}) as a transaction?`)) {
-      return;
-    }
-
     runAction(async () => {
       const [created] = await addTransactions([
         {
@@ -296,7 +298,7 @@ function Dashboard() {
     if (!legacyData) return;
     setLegacyStatus({ busy: true, error: "" });
     try {
-      const added = await importLegacyData(user.id, legacyData, {
+      const added = await importRecords(user.id, legacyData, {
         transactions,
         budgets,
         savingsGoals,
@@ -342,6 +344,36 @@ function Dashboard() {
       JSON.stringify(backup, null, 2),
       "application/json"
     );
+  };
+
+  const handlePrepareRestore = async (file) => {
+    if (file.size > 20_000_000) throw new Error("The backup file must be smaller than 20 MB.");
+    let value;
+    try {
+      value = JSON.parse(await file.text());
+    } catch {
+      throw new Error("This file isn't valid JSON. Choose a Velto backup file.");
+    }
+    return parseFinanceBackup(value);
+  };
+
+  const handleRestore = async (backup) => {
+    const added = await importRecords(user.id, backup, {
+      transactions,
+      budgets,
+      savingsGoals,
+      recurringPayments,
+    });
+    setTransactions((current) => [...added.transactions, ...current]);
+    setBudgets((current) => [...current, ...added.budgets]);
+    setSavingsGoals((current) => [...added.savingsGoals, ...current]);
+    setRecurringPayments((current) => [...added.recurringPayments, ...current]);
+    return {
+      transactions: added.transactions.length,
+      budgets: added.budgets.length,
+      savingsGoals: added.savingsGoals.length,
+      recurringPayments: added.recurringPayments.length,
+    };
   };
 
   const handleExportCsv = () => {
@@ -937,11 +969,12 @@ function Dashboard() {
                   />
                 </label>
               </div>
-              <form onSubmit={handleAddTransaction} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
+              <form onSubmit={handleAddTransaction} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-8">
                 <input
                   type="text"
                   placeholder="Description"
                   aria-label="Transaction description"
+                  maxLength={200}
                   required
                   value={text}
                   onChange={(e) => setText(e.target.value)}
@@ -957,6 +990,14 @@ function Dashboard() {
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className="p-2.5 bg-gray-900 border border-gray-800 rounded-lg text-xs text-white focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="date"
+                  aria-label="Transaction date"
+                  required
+                  value={transactionDate}
+                  onChange={(event) => setTransactionDate(event.target.value)}
+                  className="p-2.5 bg-gray-900 border border-gray-800 rounded-lg text-xs text-white focus:outline-none focus:border-emerald-500 [color-scheme:dark]"
                 />
                 <select
                   aria-label="Transaction currency"
@@ -1382,6 +1423,8 @@ function Dashboard() {
             <BackupTools
               onExportJson={handleExportJson}
               onExportCsv={handleExportCsv}
+              onPrepareRestore={handlePrepareRestore}
+              onRestore={handleRestore}
             />
           </div>
         </div>
