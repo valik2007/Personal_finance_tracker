@@ -6,45 +6,73 @@ import {
   getTransactionCurrency,
   sumByCurrency,
 } from "../currency.js";
+import { splitByPosted } from "../financeMetrics.js";
+import { useAuth } from "../auth.jsx";
+import { signOut } from "../lib/supabase.js";
+import { loadTransactions } from "../financeStore.js";
 
 function Analytics() {
   const navigate = useNavigate();
-  const [user] = useState(() => {
-    const savedUser =
-      localStorage.getItem("currentUser") ||
-      sessionStorage.getItem("currentUser");
-    return savedUser ? JSON.parse(savedUser) : null;
-  });
-  const [transactions] = useState(() => {
-    if (!user?.email) return [];
-    return JSON.parse(
-      localStorage.getItem(`transactions_${user.email}`) || "[]"
-    );
-  });
+  const { user, loading: authLoading } = useAuth();
+  const [transactions, setTransactions] = useState([]);
+  const [now] = useState(() => new Date());
+  const [status, setStatus] = useState({ loading: true, error: "" });
 
   useEffect(() => {
-    if (!user) navigate("/login");
-  }, [navigate, user]);
+    if (!authLoading && !user) navigate("/login", { replace: true });
+  }, [authLoading, navigate, user]);
 
-  const handleLogout = () => {
-    localStorage.removeItem("currentUser");
-    sessionStorage.removeItem("currentUser");
-    navigate("/login");
+  useEffect(() => {
+    if (!user) return undefined;
+    let active = true;
+    loadTransactions()
+      .then((rows) => {
+        if (!active) return;
+        setTransactions(rows);
+        setStatus({ loading: false, error: "" });
+      })
+      .catch((error) => {
+        if (active) setStatus({ loading: false, error: error.message });
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const handleLogout = async () => {
+    await signOut();
+    navigate("/login", { replace: true });
   };
 
-  if (!user) return null;
+  if (authLoading || !user) return null;
+  if (status.loading || status.error) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0c0f0d] px-4 text-sm text-gray-400">
+        {status.error ? (
+          <p role="alert" className="text-red-400">Could not load your data: {status.error}</p>
+        ) : (
+          <p role="status">Loading analytics…</p>
+        )}
+      </div>
+    );
+  }
 
   const userName = user.fullName?.trim() || user.email.split("@")[0];
   const currencies = [
     ...new Set(transactions.map(getTransactionCurrency)),
   ].sort();
   if (!currencies.length) currencies.push(DEFAULT_CURRENCY);
-  const income = sumByCurrency(
+  // Totals cover transactions dated today or earlier; future-dated ones are listed but not counted.
+  const { posted: postedTransactions, future: futureTransactions } = splitByPosted(
     transactions,
+    now
+  );
+  const income = sumByCurrency(
+    postedTransactions,
     (transaction) => transaction.type === "income"
   );
   const expenses = sumByCurrency(
-    transactions,
+    postedTransactions,
     (transaction) => transaction.type === "expense"
   );
   const balance = Object.fromEntries(
@@ -53,7 +81,7 @@ function Analytics() {
       (income[currency] || 0) - (expenses[currency] || 0),
     ])
   );
-  const categoryTotals = transactions
+  const categoryTotals = postedTransactions
     .filter((transaction) => transaction.type === "expense")
     .reduce((totals, transaction) => {
       const currency = getTransactionCurrency(transaction);
@@ -150,6 +178,10 @@ function Analytics() {
             <h1 className="text-2xl font-bold text-white">Analytics</h1>
             <p className="mt-1 text-xs text-gray-400">
               Totals and category breakdowns stay separate by currency.
+              {futureTransactions.length > 0 &&
+                ` ${futureTransactions.length} future-dated transaction${
+                  futureTransactions.length === 1 ? " is" : "s are"
+                } listed but not counted yet.`}
             </p>
           </div>
           <Link

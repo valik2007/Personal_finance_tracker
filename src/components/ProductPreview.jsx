@@ -34,19 +34,53 @@ const chartColors = ["#67E8B0", "#398468", "#51665C", "#A3C9B6", "#2B6D55"];
 const donutRadius = 69.54;
 const donutCircumference = 2 * Math.PI * donutRadius;
 
-function loadPreviewData() {
-  const savedUser =
-    localStorage.getItem("currentUser") ||
-    sessionStorage.getItem("currentUser");
-  const user = savedUser ? JSON.parse(savedUser) : null;
+// The landing page always shows sample figures, never a signed-in user's real finances
+// (anyone opening the home page on a shared computer would otherwise see them).
+function sampleDate(now, monthsAgo, day) {
+  const month = new Date(now.getFullYear(), now.getMonth() - monthsAgo, 1);
+  const lastDay = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const limit = monthsAgo === 0 ? now.getDate() : lastDay;
+  return new Date(month.getFullYear(), month.getMonth(), Math.min(day, limit));
+}
+
+function buildSamplePreview(now) {
+  const entries = [];
+  for (let monthsAgo = 5; monthsAgo >= 0; monthsAgo -= 1) {
+    const wiggle = (monthsAgo * 37) % 60;
+    const monthEntries = [
+      { day: 1, text: "Monthly salary", amount: 3200, type: "income", category: "Salary" },
+      { day: 2, text: "Apartment rent", amount: 1100, type: "expense", category: "Housing" },
+      { day: 6, text: "Weekly groceries", amount: 142 + wiggle, type: "expense", category: "Food & groceries" },
+      { day: 10, text: "Metro pass", amount: 45, type: "expense", category: "Transport" },
+      { day: 14, text: "Farmers market", amount: 96 + wiggle / 2, type: "expense", category: "Food & groceries" },
+      { day: 18, text: "New headphones", amount: 60 + wiggle * 2, type: "expense", category: "Shopping" },
+      ...(monthsAgo % 2 === 1
+        ? [{ day: 21, text: "Freelance project", amount: 480, type: "income", category: "Freelance" }]
+        : []),
+    ];
+    monthEntries.forEach((entry) => {
+      entries.push({ ...entry, when: sampleDate(now, monthsAgo, entry.day) });
+    });
+  }
+  const transactions = entries
+    .sort((a, b) => b.when - a.when || b.day - a.day)
+    .map((entry, index) => ({
+      id: `sample-${index}`,
+      text: entry.text,
+      amount: entry.amount,
+      type: entry.type,
+      category: entry.category,
+      currency: DEFAULT_CURRENCY,
+      date: entry.when.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+    }));
   return {
-    userName: user?.fullName?.trim() || "",
-    transactions: user?.email
-      ? JSON.parse(localStorage.getItem(`transactions_${user.email}`) || "[]")
-      : [],
-    budgets: user?.email
-      ? JSON.parse(localStorage.getItem(`budgets_${user.email}`) || "[]")
-      : [],
+    userName: "",
+    transactions,
+    budgets: [
+      { category: "Housing", currency: DEFAULT_CURRENCY, limit: 1200 },
+      { category: "Food & groceries", currency: DEFAULT_CURRENCY, limit: 450 },
+      { category: "Shopping", currency: DEFAULT_CURRENCY, limit: 150 },
+    ],
   };
 }
 
@@ -169,8 +203,8 @@ function CashFlowChart({ points, currency, currencies, onCurrencyChange }) {
 }
 
 export default function ProductPreview() {
-  const [preview] = useState(loadPreviewData);
   const [now] = useState(() => new Date());
+  const [preview] = useState(() => buildSamplePreview(now));
   const { transactions, budgets } = preview;
   const currencies = [
     ...new Set([
@@ -185,12 +219,14 @@ export default function ProductPreview() {
   const summaryCurrencies = transactionCurrencies.length
     ? transactionCurrencies
     : [DEFAULT_CURRENCY];
-  const [cashFlowCurrency, setCashFlowCurrency] = useState(
-    summaryCurrencies[0] || DEFAULT_CURRENCY
-  );
-  const [spendingCurrency, setSpendingCurrency] = useState(
-    summaryCurrencies[0] || DEFAULT_CURRENCY
-  );
+  const [cashFlowCurrencyChoice, setCashFlowCurrency] = useState(null);
+  const [spendingCurrencyChoice, setSpendingCurrency] = useState(null);
+  const cashFlowCurrency = currencies.includes(cashFlowCurrencyChoice)
+    ? cashFlowCurrencyChoice
+    : summaryCurrencies[0] || DEFAULT_CURRENCY;
+  const spendingCurrency = currencies.includes(spendingCurrencyChoice)
+    ? spendingCurrencyChoice
+    : summaryCurrencies[0] || DEFAULT_CURRENCY;
   const currentMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const monthComparisons = Object.fromEntries(
     summaryCurrencies.map((currency) => [
@@ -292,7 +328,7 @@ export default function ProductPreview() {
   }, []);
   const recentTransactions = transactions.slice(0, 3);
   const monthRange = `${now.toLocaleDateString("en-US", { month: "short" })} 1 – ${now.getDate()}, ${now.getFullYear()}`;
-  const displayName = preview.userName || "Personal account";
+  const displayName = preview.userName || "Sample account";
   const initials = preview.userName
     ? preview.userName
         .split(/\s+/)
@@ -358,7 +394,7 @@ export default function ProductPreview() {
                 <p className="mt-1.5 text-[12px] text-muted">
                   {preview.userName
                     ? "Here’s where your money stands today."
-                    : "Sign in to see your transactions, spending, and budgets here."}
+                    : "Sample data. Create an account to see your own numbers."}
                 </p>
               </div>
               <div className="hidden h-10 items-center gap-2.5 rounded-control border border-border bg-elevated px-4 lg:flex">

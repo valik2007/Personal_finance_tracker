@@ -25,7 +25,28 @@ import {
   getCashFlowSeries,
   getMonthComparison,
   getPercentChange,
+  splitByPosted,
 } from "../financeMetrics.js";
+import { useAuth } from "../auth.jsx";
+import { advanceRecurringDate } from "../recurring.js";
+import { signOut } from "../lib/supabase.js";
+import {
+  addRecurringPayment,
+  addSavingsGoal,
+  addTransactions,
+  deleteBudget,
+  deleteRecurringPayment,
+  deleteSavingsGoal,
+  deleteTransaction,
+  importLegacyData,
+  loadFinanceData,
+  markLegacyHandled,
+  readLegacyData,
+  saveBudget,
+  updateRecurringPayment,
+  updateSavingsGoal,
+  updateTransaction,
+} from "../financeStore.js";
 
 const expenseCategories = ["Housing", "Food & groceries", "Shopping", "Transport", "Other"];
 const incomeCategories = ["Salary", "Freelance", "Investment", "Gift", "Other"];
@@ -55,17 +76,6 @@ function getComparisonNote(current, previous) {
   return `${change > 0 ? "↗" : "↘"} ${Math.abs(change).toFixed(1)}% vs. last month`;
 }
 
-function getSavedUser() {
-  const savedUser =
-    localStorage.getItem("currentUser") ||
-    sessionStorage.getItem("currentUser");
-  return savedUser ? JSON.parse(savedUser) : null;
-}
-
-function createId() {
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
 function localDateInputValue(date = new Date()) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 10);
@@ -79,54 +89,29 @@ function transactionDateFromInput(value) {
   });
 }
 
-function advanceRecurringDate(value, frequency) {
-  const [year, month, day] = value.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-  if (frequency === "weekly") {
-    date.setDate(date.getDate() + 7);
-  } else if (frequency === "monthly") {
-    date.setDate(1);
-    date.setMonth(date.getMonth() + 1);
-    date.setDate(Math.min(day, new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()));
-  } else {
-    const nextYear = date.getFullYear() + 1;
-    date.setDate(1);
-    date.setFullYear(nextYear);
-    date.setDate(Math.min(day, new Date(nextYear, month, 0).getDate()));
-  }
-  return localDateInputValue(date);
+function errorMessage(error) {
+  return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
 
 function Dashboard() {
   const navigate = useNavigate();
-  const [user] = useState(getSavedUser);
-  const [transactions, setTransactions] = useState(() =>
-    user
-      ? JSON.parse(localStorage.getItem(`transactions_${user.email}`) || "[]")
-      : []
-  );
-  const [budgets, setBudgets] = useState(() =>
-    user
-      ? JSON.parse(localStorage.getItem(`budgets_${user.email}`) || "[]")
-      : []
-  );
-  const [savingsGoals, setSavingsGoals] = useState(() =>
-    user
-      ? JSON.parse(localStorage.getItem(`savingsGoals_${user.email}`) || "[]")
-      : []
-  );
-  const [recurringPayments, setRecurringPayments] = useState(() =>
-    user
-      ? JSON.parse(localStorage.getItem(`recurringPayments_${user.email}`) || "[]")
-      : []
-  );
+  const { user, loading: authLoading } = useAuth();
+  const [dataStatus, setDataStatus] = useState({ loading: true, error: "" });
+  const [reloadKey, setReloadKey] = useState(0);
+  const [transactions, setTransactions] = useState([]);
+  const [budgets, setBudgets] = useState([]);
+  const [savingsGoals, setSavingsGoals] = useState([]);
+  const [recurringPayments, setRecurringPayments] = useState([]);
+  const [legacyData, setLegacyData] = useState(null);
+  const [legacyStatus, setLegacyStatus] = useState({ busy: false, error: "" });
+  const [actionError, setActionError] = useState("");
   const [text, setText] = useState("");
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState(incomeCategories[0]);
   const [type, setType] = useState("income");
   const [transactionCurrency, setTransactionCurrency] = useState(DEFAULT_CURRENCY);
-  const [cashFlowCurrency, setCashFlowCurrency] = useState(DEFAULT_CURRENCY);
-  const [breakdownCurrency, setBreakdownCurrency] = useState(DEFAULT_CURRENCY);
+  const [cashFlowCurrencyChoice, setCashFlowCurrency] = useState(DEFAULT_CURRENCY);
+  const [breakdownCurrencyChoice, setBreakdownCurrency] = useState(DEFAULT_CURRENCY);
   const [breakdownType, setBreakdownType] = useState("expense");
   const [transactionError, setTransactionError] = useState("");
   const [showBudgetForm, setShowBudgetForm] = useState(false);
@@ -139,19 +124,64 @@ function Dashboard() {
   const [statementCategoryOverrides, setStatementCategoryOverrides] = useState({});
   const [statementError, setStatementError] = useState("");
   const [statementStatus, setStatementStatus] = useState("");
-  const [currentMonth] = useState(() => new Date());
+  const [saving, setSaving] = useState(false);
+  // Refresh "now" every minute (and when the tab becomes visible) so "this month" and budgets
+  // roll over at midnight / month end without a reload.
+  const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    if (!user) navigate("/login");
-  }, [navigate, user]);
+    const tick = () => setNow(new Date());
+    const timer = window.setInterval(tick, 60_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
 
-  const handleLogout = () => {
-    localStorage.removeItem("currentUser");
-    sessionStorage.removeItem("currentUser");
-    navigate("/login");
+  useEffect(() => {
+    if (!authLoading && !user) navigate("/login", { replace: true });
+  }, [authLoading, navigate, user]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    let active = true;
+    loadFinanceData()
+      .then((data) => {
+        if (!active) return;
+        setTransactions(data.transactions);
+        setBudgets(data.budgets);
+        setSavingsGoals(data.savingsGoals);
+        setRecurringPayments(data.recurringPayments);
+        setLegacyData(readLegacyData(user.email));
+        setDataStatus({ loading: false, error: "" });
+      })
+      .catch((error) => {
+        if (active) setDataStatus({ loading: false, error: errorMessage(error) });
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, reloadKey]);
+
+  /** Runs a database write; shows its error in the banner instead of losing it. */
+  const runAction = async (action) => {
+    setActionError("");
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      setActionError(errorMessage(error));
+      return false;
+    }
   };
 
-  const handleAddTransaction = (e) => {
+  const handleLogout = async () => {
+    await signOut();
+    navigate("/login", { replace: true });
+  };
+
+  const handleAddTransaction = async (e) => {
     e.preventDefault();
     setTransactionError("");
     const parsedAmount = Number(amount);
@@ -160,127 +190,133 @@ function Dashboard() {
       return;
     }
 
-    const newTransaction = {
-      id: Date.now(),
-      text: text.trim(),
-      amount: parsedAmount,
-      category,
-      type,
-      currency: transactionCurrency,
-      date: new Date().toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }),
-    };
-
-    const updatedTransactions = [newTransaction, ...transactions];
-    setTransactions(updatedTransactions);
-
-    localStorage.setItem(
-      `transactions_${user.email}`,
-      JSON.stringify(updatedTransactions)
-    );
-
-    setText("");
-    setAmount("");
-    setTransactionError("");
+    setSaving(true);
+    try {
+      const [created] = await addTransactions([
+        {
+          text: text.trim(),
+          amount: parsedAmount,
+          category,
+          type,
+          currency: transactionCurrency,
+          date: transactionDateFromInput(localDateInputValue()),
+        },
+      ]);
+      setTransactions((current) => [created, ...current]);
+      setText("");
+      setAmount("");
+    } catch (error) {
+      setTransactionError(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleDeleteTransaction = (id) => {
-    const updatedTransactions = transactions.filter((t) => t.id !== id);
-    setTransactions(updatedTransactions);
-    localStorage.setItem(
-      `transactions_${user.email}`,
-      JSON.stringify(updatedTransactions)
-    );
-  };
+  const handleDeleteTransaction = (id) =>
+    runAction(async () => {
+      await deleteTransaction(id);
+      setTransactions((current) => current.filter((t) => t.id !== id));
+    });
 
-  const handleUpdateTransaction = (id, changes) => {
-    const updatedTransactions = transactions.map((transaction) =>
-      transaction.id === id ? { ...transaction, ...changes } : transaction
-    );
-    setTransactions(updatedTransactions);
-    localStorage.setItem(
-      `transactions_${user.email}`,
-      JSON.stringify(updatedTransactions)
-    );
-  };
+  const handleUpdateTransaction = (id, changes) =>
+    runAction(async () => {
+      const existing = transactions.find((transaction) => transaction.id === id);
+      if (!existing) return;
+      const updated = await updateTransaction(id, { ...existing, ...changes });
+      setTransactions((current) =>
+        current.map((transaction) => (transaction.id === id ? updated : transaction))
+      );
+    });
 
-  const saveSavingsGoals = (updatedGoals) => {
-    setSavingsGoals(updatedGoals);
-    localStorage.setItem(
-      `savingsGoals_${user.email}`,
-      JSON.stringify(updatedGoals)
-    );
-  };
+  const handleAddSavingsGoal = (goal) =>
+    runAction(async () => {
+      const created = await addSavingsGoal(goal);
+      setSavingsGoals((current) => [created, ...current]);
+    });
 
-  const handleAddSavingsGoal = (goal) => {
-    saveSavingsGoals([{ ...goal, id: createId() }, ...savingsGoals]);
-  };
+  const handleUpdateSavingsGoal = (id, changes) =>
+    runAction(async () => {
+      const existing = savingsGoals.find((goal) => goal.id === id);
+      if (!existing) return;
+      const updated = await updateSavingsGoal(id, { ...existing, ...changes });
+      setSavingsGoals((current) => current.map((goal) => (goal.id === id ? updated : goal)));
+    });
 
-  const handleUpdateSavingsGoal = (id, changes) => {
-    saveSavingsGoals(
-      savingsGoals.map((goal) =>
-        goal.id === id ? { ...goal, ...changes } : goal
-      )
-    );
-  };
+  const handleDeleteSavingsGoal = (id) =>
+    runAction(async () => {
+      await deleteSavingsGoal(id);
+      setSavingsGoals((current) => current.filter((goal) => goal.id !== id));
+    });
 
-  const handleDeleteSavingsGoal = (id) => {
-    saveSavingsGoals(savingsGoals.filter((goal) => goal.id !== id));
-  };
+  const handleAddRecurringPayment = (payment) =>
+    runAction(async () => {
+      const created = await addRecurringPayment({
+        ...payment,
+        anchorDay: Number(payment.nextDate.slice(8, 10)),
+      });
+      setRecurringPayments((current) => [created, ...current]);
+    });
 
-  const saveRecurringPayments = (updatedPayments) => {
-    setRecurringPayments(updatedPayments);
-    localStorage.setItem(
-      `recurringPayments_${user.email}`,
-      JSON.stringify(updatedPayments)
-    );
-  };
-
-  const handleAddRecurringPayment = (payment) => {
-    saveRecurringPayments([
-      { ...payment, id: createId() },
-      ...recurringPayments,
-    ]);
-  };
-
-  const handleDeleteRecurringPayment = (id) => {
-    saveRecurringPayments(
-      recurringPayments.filter((payment) => payment.id !== id)
-    );
-  };
+  const handleDeleteRecurringPayment = (id) =>
+    runAction(async () => {
+      await deleteRecurringPayment(id);
+      setRecurringPayments((current) => current.filter((payment) => payment.id !== id));
+    });
 
   const handleRecordRecurringPayment = (payment) => {
-    if (!window.confirm(`Add "${payment.description}" as a transaction now?`)) {
+    // Date the transaction on its due date, so an overdue payment lands in the month it belongs to.
+    const dueDate = transactionDateFromInput(payment.nextDate);
+    if (!window.confirm(`Record "${payment.description}" (due ${dueDate}) as a transaction?`)) {
       return;
     }
 
-    const updatedTransactions = [
-      {
-        id: createId(),
-        text: payment.description,
-        amount: Number(payment.amount),
-        category: payment.category,
-        type: payment.type,
-        currency: payment.currency,
-        date: transactionDateFromInput(localDateInputValue()),
-      },
-      ...transactions,
-    ];
-    setTransactions(updatedTransactions);
-    localStorage.setItem(
-      `transactions_${user.email}`,
-      JSON.stringify(updatedTransactions)
-    );
-    saveRecurringPayments(
-      recurringPayments.map((item) =>
-        item.id === payment.id
-          ? { ...item, nextDate: advanceRecurringDate(item.nextDate, item.frequency) }
-          : item
-      )
-    );
+    runAction(async () => {
+      const [created] = await addTransactions([
+        {
+          text: payment.description,
+          amount: Number(payment.amount),
+          category: payment.category,
+          type: payment.type,
+          currency: payment.currency,
+          date: dueDate,
+        },
+      ]);
+      setTransactions((current) => [created, ...current]);
+      const updated = await updateRecurringPayment(payment.id, {
+        ...payment,
+        nextDate: advanceRecurringDate(payment.nextDate, payment.frequency, payment.anchorDay),
+      });
+      setRecurringPayments((current) =>
+        current.map((item) => (item.id === payment.id ? updated : item))
+      );
+    });
+  };
+
+  const handleImportLegacyData = async () => {
+    if (!legacyData) return;
+    setLegacyStatus({ busy: true, error: "" });
+    try {
+      const added = await importLegacyData(user.id, legacyData, {
+        transactions,
+        budgets,
+        savingsGoals,
+        recurringPayments,
+      });
+      markLegacyHandled(user.email);
+      setTransactions((current) => [...added.transactions, ...current]);
+      setBudgets((current) => [...current, ...added.budgets]);
+      setSavingsGoals((current) => [...added.savingsGoals, ...current]);
+      setRecurringPayments((current) => [...added.recurringPayments, ...current]);
+      setLegacyData(null);
+      setLegacyStatus({ busy: false, error: "" });
+    } catch (error) {
+      setLegacyStatus({ busy: false, error: errorMessage(error) });
+    }
+  };
+
+  const handleDismissLegacyData = () => {
+    markLegacyHandled(user.email);
+    setLegacyData(null);
   };
 
   const downloadFile = (name, contents, type) => {
@@ -316,7 +352,7 @@ function Dashboard() {
     );
   };
 
-  const handleAddBudget = (e) => {
+  const handleAddBudget = async (e) => {
     e.preventDefault();
     const limit = Number(budgetAmount);
     if (!Number.isFinite(limit) || limit <= 0) {
@@ -324,30 +360,29 @@ function Dashboard() {
       return;
     }
 
-    const updatedBudgets = [
-      ...budgets.filter(
-        (budget) =>
-          budget.category !== budgetCategory ||
-          getTransactionCurrency(budget) !== budgetCurrency
-      ),
-      { category: budgetCategory, currency: budgetCurrency, limit },
-    ];
-    setBudgets(updatedBudgets);
-    localStorage.setItem(`budgets_${user.email}`, JSON.stringify(updatedBudgets));
-    setBudgetAmount("");
-    setBudgetError("");
-    setShowBudgetForm(false);
+    setSaving(true);
+    try {
+      const saved = await saveBudget(user.id, {
+        category: budgetCategory,
+        currency: budgetCurrency,
+        limit,
+      });
+      setBudgets((current) => [...current.filter((budget) => budget.id !== saved.id), saved]);
+      setBudgetAmount("");
+      setBudgetError("");
+      setShowBudgetForm(false);
+    } catch (error) {
+      setBudgetError(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleDeleteBudget = (categoryToDelete, currencyToDelete) => {
-    const updatedBudgets = budgets.filter(
-      (budget) =>
-        budget.category !== categoryToDelete ||
-        getTransactionCurrency(budget) !== currencyToDelete
-    );
-    setBudgets(updatedBudgets);
-    localStorage.setItem(`budgets_${user.email}`, JSON.stringify(updatedBudgets));
-  };
+  const handleDeleteBudget = (id) =>
+    runAction(async () => {
+      await deleteBudget(id);
+      setBudgets((current) => current.filter((budget) => budget.id !== id));
+    });
 
   const handleStatementUpload = async (event) => {
     const file = event.target.files?.[0];
@@ -410,54 +445,59 @@ function Dashboard() {
     })),
   };
 
-  const handleImportStatement = () => {
+  const handleImportStatement = async () => {
     setStatementError("");
     if (statementPreview.error) {
       setStatementError(statementPreview.error);
       return;
     }
 
-    const seen = new Set(transactions.map(getTransactionFingerprint));
-    const imported = [];
-    let duplicates = 0;
-    statementPreview.transactions.forEach((transaction) => {
+    // Skip only rows that already exist in the account. Identical rows inside the same file
+    // (e.g. two coffees at the same price on the same day) are real, separate transactions.
+    const existingCounts = new Map();
+    transactions.forEach((transaction) => {
       const fingerprint = getTransactionFingerprint(transaction);
-      if (seen.has(fingerprint)) {
-        duplicates += 1;
-        return;
-      }
-      seen.add(fingerprint);
-      imported.push(transaction);
+      existingCounts.set(fingerprint, (existingCounts.get(fingerprint) || 0) + 1);
     });
+    const toImport = statementPreview.transactions.filter((transaction) => {
+      const fingerprint = getTransactionFingerprint(transaction);
+      const remaining = existingCounts.get(fingerprint) || 0;
+      if (remaining === 0) return true;
+      existingCounts.set(fingerprint, remaining - 1);
+      return false;
+    });
+    const duplicates = statementPreview.transactions.length - toImport.length;
 
-    if (!imported.length) {
+    if (!toImport.length) {
       setStatementError("All valid transactions from this file are already imported.");
       return;
     }
 
-    const updatedTransactions = [
-      ...imported.sort((a, b) => new Date(b.date) - new Date(a.date)),
-      ...transactions,
-    ];
-    setTransactions(updatedTransactions);
-    const importedCurrencies = new Set(imported.map(getTransactionCurrency));
-    if (importedCurrencies.size === 1) {
-      const [currency] = importedCurrencies;
-      setCashFlowCurrency(currency);
-      setBreakdownCurrency(currency);
-      setBudgetCurrency(currency);
-      setTransactionCurrency(currency);
+    setSaving(true);
+    try {
+      const imported = await addTransactions(
+        toImport.sort((a, b) => new Date(b.date) - new Date(a.date))
+      );
+      setTransactions((current) => [...imported, ...current]);
+      const importedCurrencies = new Set(imported.map(getTransactionCurrency));
+      if (importedCurrencies.size === 1) {
+        const [currency] = importedCurrencies;
+        setCashFlowCurrency(currency);
+        setBreakdownCurrency(currency);
+        setBudgetCurrency(currency);
+        setTransactionCurrency(currency);
+      }
+      setStatementStatus(
+        `Imported ${imported.length} transactions. Skipped ${duplicates + statementPreview.skipped} duplicate or invalid rows.`
+      );
+      setStatement(null);
+      setStatementMapping(null);
+      setStatementCategoryOverrides({});
+    } catch (error) {
+      setStatementError(errorMessage(error));
+    } finally {
+      setSaving(false);
     }
-    localStorage.setItem(
-      `transactions_${user.email}`,
-      JSON.stringify(updatedTransactions)
-    );
-    setStatementStatus(
-      `Imported ${imported.length} transactions. Skipped ${duplicates + statementPreview.skipped} duplicate or invalid rows.`
-    );
-    setStatement(null);
-    setStatementMapping(null);
-    setStatementCategoryOverrides({});
   };
 
   const transactionCurrencies = [
@@ -466,18 +506,32 @@ function Dashboard() {
   const availableCurrencies = [
     ...new Set([DEFAULT_CURRENCY, ...transactionCurrencies]),
   ].sort();
+  // A picked currency can disappear (its last transaction deleted or edited); fall back so the
+  // picker and the numbers it controls never disagree.
+  const cashFlowCurrency = availableCurrencies.includes(cashFlowCurrencyChoice)
+    ? cashFlowCurrencyChoice
+    : DEFAULT_CURRENCY;
+  const breakdownCurrency = availableCurrencies.includes(breakdownCurrencyChoice)
+    ? breakdownCurrencyChoice
+    : DEFAULT_CURRENCY;
   const currencyOptions = [
     ...new Set([...SUPPORTED_CURRENCIES, ...transactionCurrencies]),
   ].sort();
   const summaryCurrencies = transactionCurrencies.length
     ? transactionCurrencies
     : [DEFAULT_CURRENCY];
-  const totalIncomeByCurrency = sumByCurrency(
+  // Headline totals count only transactions dated today or earlier, matching the
+  // "vs last month" notes; future-dated ones still appear in the transaction list.
+  const { posted: postedTransactions, future: futureTransactions } = splitByPosted(
     transactions,
+    now
+  );
+  const totalIncomeByCurrency = sumByCurrency(
+    postedTransactions,
     (transaction) => transaction.type === "income"
   );
   const totalExpenseByCurrency = sumByCurrency(
-    transactions,
+    postedTransactions,
     (transaction) => transaction.type === "expense"
   );
   const balanceByCurrency = Object.fromEntries(
@@ -490,18 +544,18 @@ function Dashboard() {
   const monthlyComparison = Object.fromEntries(
     summaryCurrencies.map((currency) => [
       currency,
-      getMonthComparison(transactions, currency, currentMonth),
+      getMonthComparison(transactions, currency, now),
     ])
   );
-  const cashFlow = getCashFlow(transactions, currentMonth, cashFlowCurrency);
-  const breakdownTotal = transactions
+  const cashFlow = getCashFlow(transactions, now, cashFlowCurrency);
+  const breakdownTotal = postedTransactions
     .filter(
       (transaction) =>
         transaction.type === breakdownType &&
         getTransactionCurrency(transaction) === breakdownCurrency
     )
     .reduce((total, transaction) => total + (Number(transaction.amount) || 0), 0);
-  const categorySpending = transactions
+  const categorySpending = postedTransactions
     .filter(
       (transaction) =>
         transaction.type === breakdownType &&
@@ -539,9 +593,9 @@ function Dashboard() {
       return (
         transaction.type === "expense" &&
         !Number.isNaN(date.getTime()) &&
-        date <= currentMonth &&
-        date.getFullYear() === currentMonth.getFullYear() &&
-        date.getMonth() === currentMonth.getMonth()
+        date <= now &&
+        date.getFullYear() === now.getFullYear() &&
+        date.getMonth() === now.getMonth()
       );
     })
     .reduce((totals, transaction) => {
@@ -550,7 +604,31 @@ function Dashboard() {
       totals[key] = (totals[key] || 0) + (Number(transaction.amount) || 0);
       return totals;
     }, {});
-  if (!user) return null;
+  if (authLoading || !user) return null;
+
+  if (dataStatus.loading || dataStatus.error) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0c0f0d] px-4 text-gray-200">
+        {dataStatus.error ? (
+          <div role="alert" className="max-w-sm space-y-3 text-center">
+            <p className="text-sm text-red-400">Could not load your data: {dataStatus.error}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setDataStatus({ loading: true, error: "" });
+                setReloadKey((key) => key + 1);
+              }}
+              className="cursor-pointer rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-black hover:bg-emerald-500"
+            >
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p role="status" className="text-sm text-gray-400">Loading your finances…</p>
+        )}
+      </div>
+    );
+  }
 
   const userName = user.fullName?.trim() || user.email.split("@")[0];
 
@@ -646,8 +724,59 @@ function Dashboard() {
 
           <div className="bg-gray-900 border border-gray-800 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300">
             All-time overview · {transactions.length} transactions
+            {futureTransactions.length > 0 &&
+              ` · ${futureTransactions.length} future-dated not counted yet`}
           </div>
         </div>
+
+        {actionError && (
+          <div
+            role="alert"
+            className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-300"
+          >
+            <span>Couldn't save your change: {actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError("")}
+              aria-label="Dismiss error"
+              className="cursor-pointer text-red-300 hover:text-white"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        {legacyData && (
+          <div className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-4 py-3 text-xs text-gray-300">
+            <p>
+              We found {legacyData.count} record{legacyData.count === 1 ? "" : "s"} saved in this
+              browser from before Velto moved to cloud accounts. Upload them to your account?
+            </p>
+            {legacyStatus.error && (
+              <p role="alert" className="mt-2 text-red-400">
+                Upload failed: {legacyStatus.error}
+              </p>
+            )}
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={handleImportLegacyData}
+                disabled={legacyStatus.busy}
+                className="cursor-pointer rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-black hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
+              >
+                {legacyStatus.busy ? "Uploading…" : "Upload to my account"}
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissLegacyData}
+                disabled={legacyStatus.busy}
+                className="cursor-pointer rounded-lg border border-gray-700 px-3 py-1.5 text-gray-300 hover:text-white"
+              >
+                Don't import
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Top Metric Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
@@ -866,7 +995,8 @@ function Dashboard() {
                 </select>
                 <button
                   type="submit"
-                  className="cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-black font-bold py-2.5 rounded-lg text-xs transition"
+                  disabled={saving}
+                  className="cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-black font-bold py-2.5 rounded-lg text-xs transition disabled:cursor-wait disabled:opacity-60"
                 >
                   Add Record
                 </button>
@@ -957,6 +1087,12 @@ function Dashboard() {
                         {statementPreview.transactions.filter((transaction) => transaction.type === "income").length} income ·{" "}
                         {statementPreview.skipped} invalid rows skipped
                       </p>
+                      {statementPreview.currencyDetected === false && (
+                        <p role="alert" className="mb-2 text-[10px] text-amber-300">
+                          No currency found for some rows; they will be imported as {DEFAULT_CURRENCY}.
+                          Map a currency column above if that's wrong.
+                        </p>
+                      )}
                       <p className="mb-2 text-[10px] text-gray-500">
                         Check the suggested category for each transaction. Unrecognized items default to Other.
                       </p>
@@ -1014,7 +1150,7 @@ function Dashboard() {
                   <button
                     type="button"
                     onClick={handleImportStatement}
-                    disabled={Boolean(statementPreview.error) || statementPreview.transactions.length === 0}
+                    disabled={saving || Boolean(statementPreview.error) || statementPreview.transactions.length === 0}
                     className="w-full cursor-pointer rounded-lg bg-emerald-600 py-2.5 text-xs font-bold text-black transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Import {statementPreview.transactions.length} transactions
@@ -1169,7 +1305,8 @@ function Dashboard() {
                   )}
                   <button
                     type="submit"
-                    className="w-full cursor-pointer rounded-lg bg-emerald-600 py-2.5 text-xs font-bold text-black transition hover:bg-emerald-500"
+                    disabled={saving}
+                    className="w-full cursor-pointer rounded-lg bg-emerald-600 py-2.5 text-xs font-bold text-black transition hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
                   >
                     Save budget
                   </button>
@@ -1186,7 +1323,7 @@ function Dashboard() {
                     const progress = limit ? Math.min((spent / limit) * 100, 100) : 0;
                     const overLimit = spent > limit;
                     return (
-                      <div key={`${currency}::${budget.category}`}>
+                      <div key={budget.id}>
                         <div className="mb-1 flex items-center justify-between gap-2">
                           <span className="truncate font-medium text-gray-300">
                             {budget.category} · {currency}
@@ -1197,7 +1334,7 @@ function Dashboard() {
                             </span>
                             <button
                               type="button"
-                              onClick={() => handleDeleteBudget(budget.category, currency)}
+                              onClick={() => handleDeleteBudget(budget.id)}
                               aria-label={`Delete ${budget.category} ${currency} budget`}
                               className="cursor-pointer text-gray-500 hover:text-red-400"
                             >

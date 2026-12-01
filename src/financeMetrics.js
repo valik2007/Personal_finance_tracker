@@ -1,6 +1,6 @@
 import { getTransactionCurrency } from "./currency.js";
 
-function parseTransactionDate(value) {
+export function parseTransactionDate(value) {
   const text = String(value || "").trim();
   const isoDate = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (isoDate) {
@@ -98,6 +98,22 @@ export function getSpendingByCategory(
     totals[category] = (totals[category] || 0) + getAmount(transaction);
     return totals;
   }, {});
+}
+
+/**
+ * Splits transactions into those dated on or before `now`'s day ("posted") and future-dated
+ * ones (e.g. imported or scheduled), so headline totals match the "vs last month" notes.
+ */
+export function splitByPosted(transactions, now) {
+  const cutoff = new Date(now);
+  cutoff.setHours(23, 59, 59, 999);
+  const posted = [];
+  const future = [];
+  transactions.forEach((transaction) => {
+    const date = parseTransactionDate(transaction.date);
+    (date && date > cutoff ? future : posted).push(transaction);
+  });
+  return { posted, future };
 }
 
 export function getBalanceAtDate(transactions, throughDate, currency) {

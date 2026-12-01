@@ -153,12 +153,14 @@ export function TransactionManager({
 }) {
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
-  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [categoryFilterChoice, setCategoryFilter] = useState("all");
   const [currencyFilter, setCurrencyFilter] = useState("all");
   const [fromDate, setFromDate] = useState("");
   const [throughDate, setThroughDate] = useState("");
   const [editingId, setEditingId] = useState(null);
   const categories = [...new Set(transactions.map((item) => item.category || "Other"))].sort();
+  // If the picked category no longer exists (last one deleted/edited), fall back to "all".
+  const categoryFilter = categories.includes(categoryFilterChoice) ? categoryFilterChoice : "all";
   const search = query.trim().toLowerCase();
   const filteredTransactions = transactions.filter((transaction) => {
     const currency = getTransactionCurrency(transaction);
