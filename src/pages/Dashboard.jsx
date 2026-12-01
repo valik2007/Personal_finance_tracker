@@ -25,6 +25,7 @@ import {
   getCashFlowSeries,
   getMonthComparison,
   getPercentChange,
+  splitByPosted,
 } from "../financeMetrics.js";
 import { useAuth } from "../auth.jsx";
 import { advanceRecurringDate } from "../recurring.js";
@@ -519,12 +520,18 @@ function Dashboard() {
   const summaryCurrencies = transactionCurrencies.length
     ? transactionCurrencies
     : [DEFAULT_CURRENCY];
-  const totalIncomeByCurrency = sumByCurrency(
+  // Headline totals count only transactions dated today or earlier, matching the
+  // "vs last month" notes; future-dated ones still appear in the transaction list.
+  const { posted: postedTransactions, future: futureTransactions } = splitByPosted(
     transactions,
+    now
+  );
+  const totalIncomeByCurrency = sumByCurrency(
+    postedTransactions,
     (transaction) => transaction.type === "income"
   );
   const totalExpenseByCurrency = sumByCurrency(
-    transactions,
+    postedTransactions,
     (transaction) => transaction.type === "expense"
   );
   const balanceByCurrency = Object.fromEntries(
@@ -541,14 +548,14 @@ function Dashboard() {
     ])
   );
   const cashFlow = getCashFlow(transactions, now, cashFlowCurrency);
-  const breakdownTotal = transactions
+  const breakdownTotal = postedTransactions
     .filter(
       (transaction) =>
         transaction.type === breakdownType &&
         getTransactionCurrency(transaction) === breakdownCurrency
     )
     .reduce((total, transaction) => total + (Number(transaction.amount) || 0), 0);
-  const categorySpending = transactions
+  const categorySpending = postedTransactions
     .filter(
       (transaction) =>
         transaction.type === breakdownType &&
@@ -717,6 +724,8 @@ function Dashboard() {
 
           <div className="bg-gray-900 border border-gray-800 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300">
             All-time overview · {transactions.length} transactions
+            {futureTransactions.length > 0 &&
+              ` · ${futureTransactions.length} future-dated not counted yet`}
           </div>
         </div>
 

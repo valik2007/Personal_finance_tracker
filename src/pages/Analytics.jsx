@@ -6,6 +6,7 @@ import {
   getTransactionCurrency,
   sumByCurrency,
 } from "../currency.js";
+import { splitByPosted } from "../financeMetrics.js";
 import { useAuth } from "../auth.jsx";
 import { signOut } from "../lib/supabase.js";
 import { loadTransactions } from "../financeStore.js";
@@ -14,6 +15,7 @@ function Analytics() {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
   const [transactions, setTransactions] = useState([]);
+  const [now] = useState(() => new Date());
   const [status, setStatus] = useState({ loading: true, error: "" });
 
   useEffect(() => {
@@ -60,12 +62,17 @@ function Analytics() {
     ...new Set(transactions.map(getTransactionCurrency)),
   ].sort();
   if (!currencies.length) currencies.push(DEFAULT_CURRENCY);
-  const income = sumByCurrency(
+  // Totals cover transactions dated today or earlier; future-dated ones are listed but not counted.
+  const { posted: postedTransactions, future: futureTransactions } = splitByPosted(
     transactions,
+    now
+  );
+  const income = sumByCurrency(
+    postedTransactions,
     (transaction) => transaction.type === "income"
   );
   const expenses = sumByCurrency(
-    transactions,
+    postedTransactions,
     (transaction) => transaction.type === "expense"
   );
   const balance = Object.fromEntries(
@@ -74,7 +81,7 @@ function Analytics() {
       (income[currency] || 0) - (expenses[currency] || 0),
     ])
   );
-  const categoryTotals = transactions
+  const categoryTotals = postedTransactions
     .filter((transaction) => transaction.type === "expense")
     .reduce((totals, transaction) => {
       const currency = getTransactionCurrency(transaction);
@@ -171,6 +178,10 @@ function Analytics() {
             <h1 className="text-2xl font-bold text-white">Analytics</h1>
             <p className="mt-1 text-xs text-gray-400">
               Totals and category breakdowns stay separate by currency.
+              {futureTransactions.length > 0 &&
+                ` ${futureTransactions.length} future-dated transaction${
+                  futureTransactions.length === 1 ? " is" : "s are"
+                } listed but not counted yet.`}
             </p>
           </div>
           <Link

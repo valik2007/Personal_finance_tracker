@@ -100,6 +100,22 @@ export function getSpendingByCategory(
   }, {});
 }
 
+/**
+ * Splits transactions into those dated on or before `now`'s day ("posted") and future-dated
+ * ones (e.g. imported or scheduled), so headline totals match the "vs last month" notes.
+ */
+export function splitByPosted(transactions, now) {
+  const cutoff = new Date(now);
+  cutoff.setHours(23, 59, 59, 999);
+  const posted = [];
+  const future = [];
+  transactions.forEach((transaction) => {
+    const date = parseTransactionDate(transaction.date);
+    (date && date > cutoff ? future : posted).push(transaction);
+  });
+  return { posted, future };
+}
+
 export function getBalanceAtDate(transactions, throughDate, currency) {
   const cutoff = new Date(throughDate);
   cutoff.setHours(23, 59, 59, 999);

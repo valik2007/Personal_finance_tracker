@@ -49,3 +49,19 @@ test("spending breakdown groups actual expenses by category", () => {
     Housing: 50,
   });
 });
+
+test("splitByPosted keeps today's transactions and separates future-dated ones", async () => {
+  const { splitByPosted } = await import("../src/financeMetrics.js");
+  const today = new Date(2026, 11, 1, 9, 30);
+  const { posted, future } = splitByPosted(
+    [
+      { date: "Dec 1, 2026", amount: 10 },
+      { date: "2026-11-30", amount: 20 },
+      { date: "Dec 2, 2026", amount: 30 },
+      { date: "2027-01-15", amount: 40 },
+    ],
+    today
+  );
+  assert.deepEqual(posted.map((t) => t.amount), [10, 20]);
+  assert.deepEqual(future.map((t) => t.amount), [30, 40]);
+});
