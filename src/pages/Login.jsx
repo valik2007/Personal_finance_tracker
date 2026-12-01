@@ -13,6 +13,8 @@ import mail from "../assets/auth-mail.svg";
 import eyeOff from "../assets/auth-eye-off.svg";
 import rememberCheck from "../assets/auth-check.svg";
 import arrowRight from "../assets/auth-arrow-right.svg";
+import { useAuth } from "../auth.jsx";
+import { isSupabaseConfigured, setRememberSession, supabase } from "../lib/supabase.js";
 
 const trendBars = [15, 23, 20, 31, 28, 39, 47];
 
@@ -110,15 +112,28 @@ function BrandStory() {
 
 function Login() {
   const navigate = useNavigate();
+  const { user, loading: authLoading } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const isSignUp = searchParams.get("mode") === "signup";
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState(() => localStorage.getItem("rememberedEmail") || "");
+  const [email, setEmail] = useState(() => {
+    try {
+      return localStorage.getItem("rememberedEmail") || "";
+    } catch {
+      return "";
+    }
+  });
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+
+  useEffect(() => {
+    if (!authLoading && user) navigate("/dashboard", { replace: true });
+  }, [authLoading, navigate, user]);
 
   useEffect(() => {
     if (!helpOpen) return undefined;
@@ -134,15 +149,21 @@ function Login() {
   const switchMode = () => {
     setSearchParams(isSignUp ? {} : { mode: "signup" });
     setError("");
+    setInfo("");
     setShowPassword(false);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    setInfo("");
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Валидация полей
+    if (!supabase) {
+      setError("Sign-in is unavailable: the database connection is not configured.");
+      return;
+    }
+
     if (isSignUp) {
       if (!fullName.trim() || !normalizedEmail || !password) {
         setError("Please fill in all fields.");
@@ -153,58 +174,59 @@ function Login() {
         setError("Use at least 8 characters, including a number.");
         return;
       }
-    } else if (!email || !password) {
+    } else if (!normalizedEmail || !password) {
       setError("Please fill in all fields.");
       return;
     }
 
-    // Получаем текущих пользователей из localStorage
-    const savedUsers = JSON.parse(localStorage.getItem("users") || "[]");
-
-    if (isSignUp) {
-      // Логика регистрации
-      const userExists = savedUsers.some(
-        (u) => u.email.toLowerCase() === normalizedEmail
-      );
-      if (userExists) {
-        setError("User with this email already exists.");
-        return;
-      }
-
-      const newUser = { email: normalizedEmail, password, fullName: fullName.trim() };
-      savedUsers.push(newUser);
-      localStorage.setItem("users", JSON.stringify(savedUsers));
-      localStorage.setItem(
-        "currentUser",
-        JSON.stringify({ email: newUser.email, fullName: newUser.fullName })
-      );
-      sessionStorage.removeItem("currentUser");
-
-      // Перенаправляем на дашборд после регистрации
-      navigate("/dashboard");
-    } else {
-      // Логика входа
-      const user = savedUsers.find(
-        (u) => u.email.toLowerCase() === normalizedEmail && u.password === password
-      );
-      if (!user) {
-        setError("Invalid email or password.");
-        return;
-      }
-
-      const userSession = { email: user.email, fullName: user.fullName };
-      localStorage.removeItem("currentUser");
-      sessionStorage.removeItem("currentUser");
-      if (rememberMe) {
-        localStorage.setItem("rememberedEmail", normalizedEmail);
-        localStorage.setItem("currentUser", JSON.stringify(userSession));
+    setSubmitting(true);
+    try {
+      if (isSignUp) {
+        setRememberSession(true);
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: normalizedEmail,
+          password,
+          options: {
+            data: { full_name: fullName.trim() },
+            emailRedirectTo: `${window.location.origin}/dashboard`,
+          },
+        });
+        if (signUpError) throw signUpError;
+        if (data.user && data.user.identities?.length === 0) {
+          setError("User with this email already exists.");
+          return;
+        }
+        if (!data.session) {
+          setInfo(`Check ${normalizedEmail} for a confirmation link, then sign in.`);
+          return;
+        }
+        navigate("/dashboard", { replace: true });
       } else {
-        localStorage.removeItem("rememberedEmail");
-        sessionStorage.setItem("currentUser", JSON.stringify(userSession));
+        setRememberSession(rememberMe);
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: normalizedEmail,
+          password,
+        });
+        if (signInError) {
+          setError(
+            /confirm/i.test(signInError.message)
+              ? "Please confirm your email address first — check your inbox."
+              : "Invalid email or password."
+          );
+          return;
+        }
+        try {
+          if (rememberMe) localStorage.setItem("rememberedEmail", normalizedEmail);
+          else localStorage.removeItem("rememberedEmail");
+        } catch {
+          // Storage unavailable; remembering the email is only a convenience.
+        }
+        navigate("/dashboard", { replace: true });
       }
-
-      // Перенаправляем на дашборд после входа
-      navigate("/dashboard");
+    } catch (submitError) {
+      setError(submitError?.message || "Something went wrong. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -282,6 +304,25 @@ function Login() {
                 className="rounded-control border border-red-500/40 bg-red-500/10 px-3 py-2 text-[12px] text-red-300"
               >
                 {error}
+              </p>
+            )}
+
+            {info && (
+              <p
+                role="status"
+                className="rounded-control border border-emerald-border bg-emerald/10 px-3 py-2 text-[12px] text-ink"
+              >
+                {info}
+              </p>
+            )}
+
+            {!isSupabaseConfigured && (
+              <p
+                role="alert"
+                className="rounded-control border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200"
+              >
+                Database not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY
+                in .env.local and restart the dev server.
               </p>
             )}
 
@@ -370,9 +411,10 @@ function Login() {
 
             <button
               type="submit"
-              className="flex h-[50px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-control bg-emerald text-[14px] font-semibold text-emerald-ink hover:bg-[#7aedba]"
+              disabled={submitting}
+              className="flex h-[50px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-control bg-emerald text-[14px] font-semibold text-emerald-ink hover:bg-[#7aedba] disabled:cursor-wait disabled:opacity-60"
             >
-              {isSignUp ? "Create your free account" : "Sign In"}
+              {submitting ? "Please wait…" : isSignUp ? "Create your free account" : "Sign In"}
               <Icon src={arrowRight} alt="" />
             </button>
 

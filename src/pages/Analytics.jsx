@@ -6,33 +6,54 @@ import {
   getTransactionCurrency,
   sumByCurrency,
 } from "../currency.js";
+import { useAuth } from "../auth.jsx";
+import { signOut } from "../lib/supabase.js";
+import { loadTransactions } from "../financeStore.js";
 
 function Analytics() {
   const navigate = useNavigate();
-  const [user] = useState(() => {
-    const savedUser =
-      localStorage.getItem("currentUser") ||
-      sessionStorage.getItem("currentUser");
-    return savedUser ? JSON.parse(savedUser) : null;
-  });
-  const [transactions] = useState(() => {
-    if (!user?.email) return [];
-    return JSON.parse(
-      localStorage.getItem(`transactions_${user.email}`) || "[]"
-    );
-  });
+  const { user, loading: authLoading } = useAuth();
+  const [transactions, setTransactions] = useState([]);
+  const [status, setStatus] = useState({ loading: true, error: "" });
 
   useEffect(() => {
-    if (!user) navigate("/login");
-  }, [navigate, user]);
+    if (!authLoading && !user) navigate("/login", { replace: true });
+  }, [authLoading, navigate, user]);
 
-  const handleLogout = () => {
-    localStorage.removeItem("currentUser");
-    sessionStorage.removeItem("currentUser");
-    navigate("/login");
+  useEffect(() => {
+    if (!user) return undefined;
+    let active = true;
+    loadTransactions()
+      .then((rows) => {
+        if (!active) return;
+        setTransactions(rows);
+        setStatus({ loading: false, error: "" });
+      })
+      .catch((error) => {
+        if (active) setStatus({ loading: false, error: error.message });
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const handleLogout = async () => {
+    await signOut();
+    navigate("/login", { replace: true });
   };
 
-  if (!user) return null;
+  if (authLoading || !user) return null;
+  if (status.loading || status.error) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0c0f0d] px-4 text-sm text-gray-400">
+        {status.error ? (
+          <p role="alert" className="text-red-400">Could not load your data: {status.error}</p>
+        ) : (
+          <p role="status">Loading analytics…</p>
+        )}
+      </div>
+    );
+  }
 
   const userName = user.fullName?.trim() || user.email.split("@")[0];
   const currencies = [

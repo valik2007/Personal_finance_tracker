@@ -1,0 +1,17 @@
+# Render Blueprint for the static site. The rewrite makes /dashboard and /analytics
+# work on refresh / deep link (React Router handles them in the browser).
+services:
+  - type: web
+    name: personal-finance-tracker
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_PUBLISHABLE_KEY
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

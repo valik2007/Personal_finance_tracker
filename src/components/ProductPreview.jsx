@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useAuth } from "../auth.jsx";
+import { loadFinanceData } from "../financeStore.js";
 import Logo from "./Logo.jsx";
 import Icon from "./Icon.jsx";
 import SectionEyebrow from "./SectionEyebrow.jsx";
@@ -34,21 +36,7 @@ const chartColors = ["#67E8B0", "#398468", "#51665C", "#A3C9B6", "#2B6D55"];
 const donutRadius = 69.54;
 const donutCircumference = 2 * Math.PI * donutRadius;
 
-function loadPreviewData() {
-  const savedUser =
-    localStorage.getItem("currentUser") ||
-    sessionStorage.getItem("currentUser");
-  const user = savedUser ? JSON.parse(savedUser) : null;
-  return {
-    userName: user?.fullName?.trim() || "",
-    transactions: user?.email
-      ? JSON.parse(localStorage.getItem(`transactions_${user.email}`) || "[]")
-      : [],
-    budgets: user?.email
-      ? JSON.parse(localStorage.getItem(`budgets_${user.email}`) || "[]")
-      : [],
-  };
-}
+const EMPTY_PREVIEW = { userName: "", transactions: [], budgets: [] };
 
 function getComparisonNote(current, previous) {
   const change = getPercentChange(current, previous);
@@ -169,7 +157,34 @@ function CashFlowChart({ points, currency, currencies, onCurrencyChange }) {
 }
 
 export default function ProductPreview() {
-  const [preview] = useState(loadPreviewData);
+  const { user } = useAuth();
+  const [loaded, setLoaded] = useState({ userId: null, data: EMPTY_PREVIEW });
+
+  useEffect(() => {
+    if (!user) return undefined;
+    let active = true;
+    loadFinanceData()
+      .then((data) => {
+        if (!active) return;
+        setLoaded({
+          userId: user.id,
+          data: {
+            userName: user.fullName?.trim() || "",
+            transactions: data.transactions,
+            budgets: data.budgets,
+          },
+        });
+      })
+      .catch(() => {
+        // The preview falls back to its empty state; the dashboard shows real errors.
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  // Only show figures for the account that is signed in right now (cleared on sign-out).
+  const preview = user && loaded.userId === user.id ? loaded.data : EMPTY_PREVIEW;
   const [now] = useState(() => new Date());
   const { transactions, budgets } = preview;
   const currencies = [
@@ -185,12 +200,15 @@ export default function ProductPreview() {
   const summaryCurrencies = transactionCurrencies.length
     ? transactionCurrencies
     : [DEFAULT_CURRENCY];
-  const [cashFlowCurrency, setCashFlowCurrency] = useState(
-    summaryCurrencies[0] || DEFAULT_CURRENCY
-  );
-  const [spendingCurrency, setSpendingCurrency] = useState(
-    summaryCurrencies[0] || DEFAULT_CURRENCY
-  );
+  const [cashFlowCurrencyChoice, setCashFlowCurrency] = useState(null);
+  const [spendingCurrencyChoice, setSpendingCurrency] = useState(null);
+  // Data arrives after the first render, so fall back until the choice is a real option.
+  const cashFlowCurrency = currencies.includes(cashFlowCurrencyChoice)
+    ? cashFlowCurrencyChoice
+    : summaryCurrencies[0] || DEFAULT_CURRENCY;
+  const spendingCurrency = currencies.includes(spendingCurrencyChoice)
+    ? spendingCurrencyChoice
+    : summaryCurrencies[0] || DEFAULT_CURRENCY;
   const currentMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const monthComparisons = Object.fromEntries(
     summaryCurrencies.map((currency) => [
