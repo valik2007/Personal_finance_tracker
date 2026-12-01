@@ -31,6 +31,27 @@ function unwrap({ data, error }) {
   return data;
 }
 
+/**
+ * Supabase's API returns at most 1000 rows per request, so read in pages until a short page
+ * comes back. `buildQuery` must return a fresh, consistently ordered query each time.
+ */
+export async function fetchAllRows(buildQuery, pageSize = 1000) {
+  const rows = [];
+  for (let from = 0; ; from += pageSize) {
+    const page = unwrap(await buildQuery().range(from, from + pageSize - 1));
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+  }
+}
+
+const transactionsQuery = (db) => () =>
+  db
+    .from("transactions")
+    .select("*")
+    .order("date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .order("id");
+
 function requireClient() {
   if (!supabase) throw new Error("The database is not configured.");
   return supabase;
@@ -48,11 +69,14 @@ const fromTransactionRow = (row) => ({
   date: dbDateToApp(row.date),
 });
 
+// Matches the length checks in supabase/schema.sql; long statement descriptions are shortened.
+const clip = (value, max) => String(value).trim().slice(0, max);
+
 const toTransactionRow = (transaction) => ({
-  text: String(transaction.text).trim(),
+  text: clip(transaction.text, 200),
   amount: Number(transaction.amount),
   type: transaction.type,
-  category: transaction.category || "Other",
+  category: clip(transaction.category || "Other", 50),
   currency: getTransactionCurrency(transaction),
   date: appDateToDb(transaction.date),
 });
@@ -73,7 +97,7 @@ const fromGoalRow = (row) => ({
 });
 
 const toGoalRow = (goal) => ({
-  name: String(goal.name).trim(),
+  name: clip(goal.name, 80),
   target: Number(goal.target),
   saved: Number(goal.saved) || 0,
   currency: getTransactionCurrency(goal),
@@ -92,10 +116,10 @@ const fromRecurringRow = (row) => ({
 });
 
 const toRecurringRow = (payment) => ({
-  description: String(payment.description).trim(),
+  description: clip(payment.description, 200),
   amount: Number(payment.amount),
   type: payment.type,
-  category: payment.category || "Other",
+  category: clip(payment.category || "Other", 50),
   currency: getTransactionCurrency(payment),
   frequency: payment.frequency,
   next_date: payment.nextDate,
@@ -107,17 +131,13 @@ const toRecurringRow = (payment) => ({
 export async function loadFinanceData() {
   const db = requireClient();
   const [transactions, budgets, goals, recurring] = await Promise.all([
-    db
-      .from("transactions")
-      .select("*")
-      .order("date", { ascending: false })
-      .order("created_at", { ascending: false }),
+    fetchAllRows(transactionsQuery(db)),
     db.from("budgets").select("*").order("created_at"),
     db.from("savings_goals").select("*").order("created_at", { ascending: false }),
     db.from("recurring_payments").select("*").order("created_at", { ascending: false }),
   ]);
   return {
-    transactions: unwrap(transactions).map(fromTransactionRow),
+    transactions: transactions.map(fromTransactionRow),
     budgets: unwrap(budgets).map(fromBudgetRow),
     savingsGoals: unwrap(goals).map(fromGoalRow),
     recurringPayments: unwrap(recurring).map(fromRecurringRow),
@@ -125,26 +145,20 @@ export async function loadFinanceData() {
 }
 
 export async function loadTransactions() {
-  const rows = unwrap(
-    await requireClient()
-      .from("transactions")
-      .select("*")
-      .order("date", { ascending: false })
-      .order("created_at", { ascending: false })
-  );
+  const rows = await fetchAllRows(transactionsQuery(requireClient()));
   return rows.map(fromTransactionRow);
 }
 
 // --- Transactions ------------------------------------------------------------
 
 export async function addTransactions(transactions) {
-  if (!transactions.length) return [];
-  const rows = unwrap(
-    await requireClient()
-      .from("transactions")
-      .insert(transactions.map(toTransactionRow))
-      .select()
-  );
+  const db = requireClient();
+  const rows = [];
+  // Insert in batches so large statement imports stay well inside request/response limits.
+  for (let index = 0; index < transactions.length; index += 500) {
+    const batch = transactions.slice(index, index + 500).map(toTransactionRow);
+    rows.push(...unwrap(await db.from("transactions").insert(batch).select()));
+  }
   return rows.map(fromTransactionRow);
 }
 
@@ -329,8 +343,11 @@ export function markLegacyHandled(email) {
   }
 }
 
-/** Uploads legacy records, skipping ones that already exist in the account. */
-export async function importLegacyData(userId, legacy, current) {
+/**
+ * Uploads records (from old browser storage or a JSON backup), skipping ones that already
+ * exist in the account.
+ */
+export async function importRecords(userId, legacy, current) {
   const seen = new Set(current.transactions.map(getTransactionFingerprint));
   const transactions = legacy.transactions.filter((item) => {
     const normalized = { ...item, date: dbDateToApp(appDateToDb(item.date)) };
