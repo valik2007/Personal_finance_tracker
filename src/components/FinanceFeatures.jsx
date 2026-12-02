@@ -25,6 +25,65 @@ function formatTransactionDate(value) {
   });
 }
 
+/**
+ * An action that asks "Are you sure?" inline instead of with a blocking browser dialog.
+ * Escape or "Cancel" backs out; focus moves to the confirm button when the question appears.
+ */
+export function ConfirmAction({
+  children,
+  ariaLabel,
+  prompt,
+  confirmLabel = "Delete",
+  onConfirm,
+  className = "cursor-pointer text-gray-500 hover:text-red-400",
+  disabled = false,
+}) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        className={className}
+        disabled={disabled}
+        onClick={() => setAsking(true)}
+      >
+        {children}
+      </button>
+    );
+  }
+  return (
+    <span
+      role="group"
+      aria-label={prompt}
+      className="inline-flex items-center gap-2 text-[10px]"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setAsking(false);
+      }}
+    >
+      <span className="text-gray-400">{prompt}</span>
+      <button
+        type="button"
+        autoFocus
+        className="cursor-pointer rounded-md bg-red-500/15 px-2 py-1 font-semibold text-red-300 hover:bg-red-500/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-400"
+        onClick={() => {
+          setAsking(false);
+          onConfirm();
+        }}
+      >
+        {confirmLabel}
+      </button>
+      <button
+        type="button"
+        className="cursor-pointer rounded-md px-2 py-1 text-gray-400 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500"
+        onClick={() => setAsking(false)}
+      >
+        Cancel
+      </button>
+    </span>
+  );
+}
+
 function TransactionEditForm({
   transaction,
   currencyOptions,
@@ -66,6 +125,7 @@ function TransactionEditForm({
       <input
         className={inputClass}
         aria-label="Edit transaction description"
+        maxLength={200}
         required
         value={draft.text}
         onChange={(event) => setDraft({ ...draft, text: event.target.value })}
@@ -321,18 +381,13 @@ export function TransactionManager({
                     >
                       Edit
                     </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${transaction.text}`}
-                      className="cursor-pointer text-gray-500 hover:text-red-400"
-                      onClick={() => {
-                        if (window.confirm(`Delete "${transaction.text}"?`)) {
-                          onDelete(transaction.id);
-                        }
-                      }}
+                    <ConfirmAction
+                      ariaLabel={`Delete ${transaction.text}`}
+                      prompt="Delete?"
+                      onConfirm={() => onDelete(transaction.id)}
                     >
                       ×
-                    </button>
+                    </ConfirmAction>
                   </div>
                 </div>
               )}
@@ -419,6 +474,7 @@ export function SavingsGoalsPanel({
           <input
             className={inputClass}
             aria-label="Savings goal name"
+            maxLength={80}
             placeholder="Goal name"
             required
             value={form.name}
@@ -487,18 +543,13 @@ export function SavingsGoalsPanel({
                     >
                       Edit
                     </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${goal.name} savings goal`}
-                      className="cursor-pointer text-gray-500 hover:text-red-400"
-                      onClick={() => {
-                        if (window.confirm(`Delete the "${goal.name}" savings goal?`)) {
-                          onDelete(goal.id);
-                        }
-                      }}
+                    <ConfirmAction
+                      ariaLabel={`Delete ${goal.name} savings goal`}
+                      prompt="Delete goal?"
+                      onConfirm={() => onDelete(goal.id)}
                     >
                       ×
-                    </button>
+                    </ConfirmAction>
                   </div>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-gray-900">
@@ -592,6 +643,7 @@ export function RecurringPaymentsPanel({
           <input
             className={inputClass}
             aria-label="Recurring transaction description"
+            maxLength={200}
             placeholder="Description"
             required
             value={form.description}
@@ -702,26 +754,22 @@ export function RecurringPaymentsPanel({
                     {item.type === "income" ? "+" : "-"}
                     {formatCurrency(item.amount, getTransactionCurrency(item))}
                   </span>
-                  <button
-                    type="button"
+                  <ConfirmAction
                     className={`${buttonClass} disabled:cursor-not-allowed disabled:opacity-40`}
                     disabled={!due}
-                    onClick={() => onRecord(item)}
+                    prompt={`Add as a transaction dated ${formatTransactionDate(item.nextDate)}?`}
+                    confirmLabel="Record"
+                    onConfirm={() => onRecord(item)}
                   >
                     Record
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Delete ${item.description} reminder`}
-                    className="cursor-pointer text-gray-500 hover:text-red-400"
-                    onClick={() => {
-                      if (window.confirm(`Delete the "${item.description}" reminder?`)) {
-                        onDelete(item.id);
-                      }
-                    }}
+                  </ConfirmAction>
+                  <ConfirmAction
+                    ariaLabel={`Delete ${item.description} reminder`}
+                    prompt="Delete reminder?"
+                    onConfirm={() => onDelete(item.id)}
                   >
                     ×
-                  </button>
+                  </ConfirmAction>
                 </div>
               </div>
             );
@@ -736,12 +784,50 @@ export function RecurringPaymentsPanel({
   );
 }
 
-export function BackupTools({ onExportJson, onExportCsv }) {
+export function BackupTools({ onExportJson, onExportCsv, onPrepareRestore, onRestore }) {
+  const [pending, setPending] = useState(null);
+  const [status, setStatus] = useState({ busy: false, error: "", message: "" });
+
+  const handleFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setPending(null);
+    setStatus({ busy: false, error: "", message: "" });
+    try {
+      setPending({ name: file.name, backup: await onPrepareRestore(file) });
+    } catch (error) {
+      setStatus({ busy: false, error: error.message, message: "" });
+    }
+  };
+
+  const handleRestore = async () => {
+    setStatus({ busy: true, error: "", message: "" });
+    try {
+      const added = await onRestore(pending.backup);
+      setPending(null);
+      setStatus({
+        busy: false,
+        error: "",
+        message: `Restored ${added.transactions} transactions, ${added.budgets} budgets, ${added.savingsGoals} goals and ${added.recurringPayments} reminders. Records you already had were skipped.`,
+      });
+    } catch (error) {
+      setStatus({ busy: false, error: error.message, message: "" });
+    }
+  };
+
+  const counts = pending && {
+    transactions: pending.backup.transactions.length,
+    budgets: pending.backup.budgets.length,
+    goals: pending.backup.savingsGoals.length,
+    reminders: pending.backup.recurringPayments.length,
+  };
+
   return (
     <section className="rounded-2xl border border-gray-800/80 bg-[#121513] p-5">
       <h3 className="text-sm font-semibold text-white">Backup</h3>
       <p className="mb-4 mt-1 text-[10px] leading-relaxed text-gray-500">
-        Download a JSON backup of your transactions, budgets, savings goals, and recurring reminders. You can also export transactions as CSV.
+        Download a JSON backup of your transactions, budgets, savings goals, and recurring reminders, or restore one. You can also export transactions as CSV.
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={buttonClass} onClick={onExportJson}>
@@ -750,7 +836,46 @@ export function BackupTools({ onExportJson, onExportCsv }) {
         <button type="button" className={buttonClass} onClick={onExportCsv}>
           Export transactions CSV
         </button>
+        <label className={`${buttonClass} focus-within:ring-2 focus-within:ring-emerald-500`}>
+          Restore JSON backup
+          <input
+            type="file"
+            accept=".json,application/json"
+            aria-label="Restore a JSON backup file"
+            className="sr-only"
+            onChange={handleFile}
+            disabled={status.busy}
+          />
+        </label>
       </div>
+      {pending && (
+        <div className="mt-4 rounded-lg border border-gray-800 bg-gray-900/60 p-3 text-[11px] text-gray-300">
+          <p>
+            <span className="font-medium text-white">{pending.name}</span> contains {counts.transactions} transactions,{" "}
+            {counts.budgets} budgets, {counts.goals} goals and {counts.reminders} reminders. Records already in your
+            account will be skipped.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={handleRestore}
+              disabled={status.busy}
+              className="cursor-pointer rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-black hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
+            >
+              {status.busy ? "Restoring…" : "Restore"}
+            </button>
+            <button type="button" className={buttonClass} onClick={() => setPending(null)} disabled={status.busy}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {status.error && (
+        <p role="alert" className="mt-3 text-[11px] text-red-400">{status.error}</p>
+      )}
+      {status.message && (
+        <p role="status" className="mt-3 text-[11px] text-emerald-400">{status.message}</p>
+      )}
     </section>
   );
 }

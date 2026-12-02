@@ -20,11 +20,12 @@ import {
   SavingsGoalsPanel,
   TransactionManager,
 } from "../components/FinanceFeatures.jsx";
-import { transactionsToCsv } from "../financeBackup.js";
+import { parseFinanceBackup, transactionsToCsv } from "../financeBackup.js";
 import {
   getCashFlowSeries,
   getMonthComparison,
   getPercentChange,
+  parseTransactionDate,
   splitByPosted,
 } from "../financeMetrics.js";
 import { useAuth } from "../auth.jsx";
@@ -38,7 +39,7 @@ import {
   deleteRecurringPayment,
   deleteSavingsGoal,
   deleteTransaction,
-  importLegacyData,
+  importRecords,
   loadFinanceData,
   markLegacyHandled,
   readLegacyData,
@@ -110,6 +111,7 @@ function Dashboard() {
   const [category, setCategory] = useState(incomeCategories[0]);
   const [type, setType] = useState("income");
   const [transactionCurrency, setTransactionCurrency] = useState(DEFAULT_CURRENCY);
+  const [transactionDate, setTransactionDate] = useState(() => localDateInputValue());
   const [cashFlowCurrencyChoice, setCashFlowCurrency] = useState(DEFAULT_CURRENCY);
   const [breakdownCurrencyChoice, setBreakdownCurrency] = useState(DEFAULT_CURRENCY);
   const [breakdownType, setBreakdownType] = useState("expense");
@@ -164,6 +166,15 @@ function Dashboard() {
     };
   }, [user, reloadKey]);
 
+  // Keep the list newest-first by transaction date (a back-dated or restored record goes
+  // where it belongs, not to the top). Same-date records keep their insertion order.
+  const setTransactionsNewestFirst = (update) =>
+    setTransactions((current) =>
+      [...update(current)].sort(
+        (a, b) => (parseTransactionDate(b.date) || 0) - (parseTransactionDate(a.date) || 0)
+      )
+    );
+
   /** Runs a database write; shows its error in the banner instead of losing it. */
   const runAction = async (action) => {
     setActionError("");
@@ -189,6 +200,10 @@ function Dashboard() {
       setTransactionError("Enter a description and an amount greater than zero.");
       return;
     }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(transactionDate)) {
+      setTransactionError("Choose a valid date.");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -199,10 +214,10 @@ function Dashboard() {
           category,
           type,
           currency: transactionCurrency,
-          date: transactionDateFromInput(localDateInputValue()),
+          date: transactionDateFromInput(transactionDate),
         },
       ]);
-      setTransactions((current) => [created, ...current]);
+      setTransactionsNewestFirst((current) => [created, ...current]);
       setText("");
       setAmount("");
     } catch (error) {
@@ -215,7 +230,7 @@ function Dashboard() {
   const handleDeleteTransaction = (id) =>
     runAction(async () => {
       await deleteTransaction(id);
-      setTransactions((current) => current.filter((t) => t.id !== id));
+      setTransactionsNewestFirst((current) => current.filter((t) => t.id !== id));
     });
 
   const handleUpdateTransaction = (id, changes) =>
@@ -223,7 +238,7 @@ function Dashboard() {
       const existing = transactions.find((transaction) => transaction.id === id);
       if (!existing) return;
       const updated = await updateTransaction(id, { ...existing, ...changes });
-      setTransactions((current) =>
+      setTransactionsNewestFirst((current) =>
         current.map((transaction) => (transaction.id === id ? updated : transaction))
       );
     });
@@ -265,11 +280,8 @@ function Dashboard() {
 
   const handleRecordRecurringPayment = (payment) => {
     // Date the transaction on its due date, so an overdue payment lands in the month it belongs to.
+    // The panel already asked for confirmation inline.
     const dueDate = transactionDateFromInput(payment.nextDate);
-    if (!window.confirm(`Record "${payment.description}" (due ${dueDate}) as a transaction?`)) {
-      return;
-    }
-
     runAction(async () => {
       const [created] = await addTransactions([
         {
@@ -281,7 +293,7 @@ function Dashboard() {
           date: dueDate,
         },
       ]);
-      setTransactions((current) => [created, ...current]);
+      setTransactionsNewestFirst((current) => [created, ...current]);
       const updated = await updateRecurringPayment(payment.id, {
         ...payment,
         nextDate: advanceRecurringDate(payment.nextDate, payment.frequency, payment.anchorDay),
@@ -296,14 +308,14 @@ function Dashboard() {
     if (!legacyData) return;
     setLegacyStatus({ busy: true, error: "" });
     try {
-      const added = await importLegacyData(user.id, legacyData, {
+      const added = await importRecords(user.id, legacyData, {
         transactions,
         budgets,
         savingsGoals,
         recurringPayments,
       });
       markLegacyHandled(user.email);
-      setTransactions((current) => [...added.transactions, ...current]);
+      setTransactionsNewestFirst((current) => [...added.transactions, ...current]);
       setBudgets((current) => [...current, ...added.budgets]);
       setSavingsGoals((current) => [...added.savingsGoals, ...current]);
       setRecurringPayments((current) => [...added.recurringPayments, ...current]);
@@ -342,6 +354,36 @@ function Dashboard() {
       JSON.stringify(backup, null, 2),
       "application/json"
     );
+  };
+
+  const handlePrepareRestore = async (file) => {
+    if (file.size > 20_000_000) throw new Error("The backup file must be smaller than 20 MB.");
+    let value;
+    try {
+      value = JSON.parse(await file.text());
+    } catch {
+      throw new Error("This file isn't valid JSON. Choose a Velto backup file.");
+    }
+    return parseFinanceBackup(value);
+  };
+
+  const handleRestore = async (backup) => {
+    const added = await importRecords(user.id, backup, {
+      transactions,
+      budgets,
+      savingsGoals,
+      recurringPayments,
+    });
+    setTransactionsNewestFirst((current) => [...added.transactions, ...current]);
+    setBudgets((current) => [...current, ...added.budgets]);
+    setSavingsGoals((current) => [...added.savingsGoals, ...current]);
+    setRecurringPayments((current) => [...added.recurringPayments, ...current]);
+    return {
+      transactions: added.transactions.length,
+      budgets: added.budgets.length,
+      savingsGoals: added.savingsGoals.length,
+      recurringPayments: added.recurringPayments.length,
+    };
   };
 
   const handleExportCsv = () => {
@@ -478,7 +520,7 @@ function Dashboard() {
       const imported = await addTransactions(
         toImport.sort((a, b) => new Date(b.date) - new Date(a.date))
       );
-      setTransactions((current) => [...imported, ...current]);
+      setTransactionsNewestFirst((current) => [...imported, ...current]);
       const importedCurrencies = new Set(imported.map(getTransactionCurrency));
       if (importedCurrencies.size === 1) {
         const [currency] = importedCurrencies;
@@ -937,11 +979,12 @@ function Dashboard() {
                   />
                 </label>
               </div>
-              <form onSubmit={handleAddTransaction} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
+              <form onSubmit={handleAddTransaction} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-8">
                 <input
                   type="text"
                   placeholder="Description"
                   aria-label="Transaction description"
+                  maxLength={200}
                   required
                   value={text}
                   onChange={(e) => setText(e.target.value)}
@@ -957,6 +1000,14 @@ function Dashboard() {
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className="p-2.5 bg-gray-900 border border-gray-800 rounded-lg text-xs text-white focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="date"
+                  aria-label="Transaction date"
+                  required
+                  value={transactionDate}
+                  onChange={(event) => setTransactionDate(event.target.value)}
+                  className="p-2.5 bg-gray-900 border border-gray-800 rounded-lg text-xs text-white focus:outline-none focus:border-emerald-500 [color-scheme:dark]"
                 />
                 <select
                   aria-label="Transaction currency"
@@ -1382,6 +1433,8 @@ function Dashboard() {
             <BackupTools
               onExportJson={handleExportJson}
               onExportCsv={handleExportCsv}
+              onPrepareRestore={handlePrepareRestore}
+              onRestore={handleRestore}
             />
           </div>
         </div>

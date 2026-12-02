@@ -153,6 +153,31 @@ function Login() {
     setShowPassword(false);
   };
 
+  const handleForgotPassword = async () => {
+    setError("");
+    setInfo("");
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!supabase) {
+      setError("Password reset is unavailable: the database connection is not configured.");
+      return;
+    }
+    if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
+      setError("Enter your email address above, then choose Forgot password.");
+      return;
+    }
+    setSubmitting(true);
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setSubmitting(false);
+    if (resetError) {
+      setError(resetError.message);
+      return;
+    }
+    // Same message whether or not the account exists, so the form doesn't reveal who has one.
+    setInfo(`If ${normalizedEmail} has an account, a reset link is on its way.`);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
@@ -334,6 +359,7 @@ function Login() {
                   </label>
                   <input
                     id="full-name"
+                    maxLength={80}
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
@@ -351,6 +377,7 @@ function Login() {
                 <div className="relative">
                   <input
                     id="email"
+                    maxLength={254}
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -371,6 +398,7 @@ function Login() {
                 <div className="relative">
                   <input
                     id="password"
+                    maxLength={72}
                     type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -394,18 +422,28 @@ function Login() {
                   Use at least 8 characters, including a number.
                 </p>
               ) : (
-                <label className="flex w-fit cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="peer sr-only"
-                  />
-                  <span className="flex size-4 items-center justify-center rounded-[4px] border border-border peer-checked:border-transparent peer-checked:bg-emerald peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-emerald">
-                    {rememberMe ? <Icon src={rememberCheck} alt="" /> : null}
-                  </span>
-                  <span className="text-[12px] text-muted">Remember me</span>
-                </label>
+                <div className="flex items-center justify-between gap-3">
+                  <label className="flex w-fit cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="peer sr-only"
+                    />
+                    <span className="flex size-4 items-center justify-center rounded-[4px] border border-border peer-checked:border-transparent peer-checked:bg-emerald peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-emerald">
+                      {rememberMe ? <Icon src={rememberCheck} alt="" /> : null}
+                    </span>
+                    <span className="text-[12px] text-muted">Remember me</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleForgotPassword}
+                    disabled={submitting}
+                    className="cursor-pointer text-[12px] font-medium text-emerald hover:underline disabled:cursor-wait"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
               )}
             </div>
 

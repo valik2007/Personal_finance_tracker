@@ -1,5 +1,6 @@
 import { getTransactionCurrency } from "./currency.js";
 import { getTransactionFingerprint } from "./statementImport.js";
+import { parseTransactionDate } from "./financeMetrics.js";
 
 const recurringFrequencies = new Set(["weekly", "monthly", "yearly"]);
 
@@ -49,7 +50,7 @@ export function parseFinanceBackup(value) {
       ["income", "expense"].includes(item.type) &&
       typeof item.category === "string" &&
       typeof item.date === "string" &&
-      !Number.isNaN(new Date(item.date).getTime()) &&
+      Boolean(parseTransactionDate(item.date)) &&
       hasValidCurrency(item),
     "transaction"
   );

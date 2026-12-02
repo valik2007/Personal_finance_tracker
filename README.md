@@ -1,19 +1,21 @@
 # Velto – Personal Finance Tracker
 
+[![CI](https://github.com/valik2007/Personal_finance_tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/valik2007/Personal_finance_tracker/actions/workflows/ci.yml)
+
 Velto is a responsive web application designed to help users manage their personal finances, track expenses and income, and monitor their financial activity.
 
 ## Features
 
-- User registration and login
+- User registration, login and password reset
 - Add, edit and delete transactions
 - Category and currency filters
 - Monthly income and expense summaries
-- Spending analytics and charts
+- Analytics by period: income vs expenses chart, savings rate, category changes, top payees
 - Monthly budgets
 - Savings goals
 - Recurring-payment reminders
 - CSV and supported PDF statement imports
-- JSON backup and CSV export
+- JSON backup and restore, CSV export
 - Responsive desktop and mobile interface
 
 Recurring reminders never create transactions automatically. Recording a recurring payment requires user confirmation.

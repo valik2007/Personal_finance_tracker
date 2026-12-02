@@ -60,3 +60,21 @@ test("legacy browser data is read once, cleaned, and can be marked handled", () 
   assert.equal(readLegacyData("nobody@example.com"), null);
   delete globalThis.localStorage;
 });
+
+test("fetchAllRows keeps reading pages until a short page arrives", async () => {
+  const { fetchAllRows } = await import("../src/financeStore.js");
+  const all = Array.from({ length: 2503 }, (_, index) => ({ id: index }));
+  const ranges = [];
+  const buildQuery = () => ({
+    range: async (from, to) => {
+      ranges.push([from, to]);
+      return { data: all.slice(from, to + 1), error: null };
+    },
+  });
+  const rows = await fetchAllRows(buildQuery, 1000);
+  assert.equal(rows.length, 2503);
+  assert.deepEqual(ranges, [[0, 999], [1000, 1999], [2000, 2999]]);
+
+  const failing = () => ({ range: async () => ({ data: null, error: { message: "boom" } }) });
+  await assert.rejects(fetchAllRows(failing), /boom/);
+});
